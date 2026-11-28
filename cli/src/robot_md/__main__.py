@@ -2203,7 +2203,7 @@ def actuator_publish_cmd(
     if dry_run:
         kp = load_or_mint_publisher_key(github_user)
         if cached_rpn:
-            body = _build_version_body(meta["version"], kp)
+            body = _build_version_body(cached_rpn, meta["version"], kp)
             url = f"{RRF_PACKAGES_BASE}/{cached_rpn}/versions"
             typer.echo("=== Version-update POST ===")
             typer.echo(f"URL: POST {url}")
@@ -2271,7 +2271,7 @@ def actuator_revoke_cmd(
         github_user = _resolve_github_user_or_fail()
 
     kp = load_or_mint_publisher_key(github_user)
-    body = _build_revoke_body(reason, kp)
+    body = _build_revoke_body(rpn, reason, kp)
     try:
         revoke_package(rpn, signed_body=body)
         typer.echo(f"Revoked {rpn}: {reason}")
@@ -2280,38 +2280,70 @@ def actuator_revoke_cmd(
         raise typer.Exit(FILE_ERROR) from None
 
 
-@actuator_app.command("transfer")
-def actuator_transfer_cmd(
-    rpn: str = typer.Argument(..., help="The RPN to transfer."),
-    to_key: Path = typer.Option(
+@actuator_app.command("transfer-accept")
+def actuator_transfer_accept_cmd(
+    rpn: str = typer.Argument(..., help="The RPN you are taking over."),
+    out: Path = typer.Option(
         ...,
-        "--to-key",
-        help="Path to a PEM file (+ .metadata.json sidecar) holding the new owner's public keys.",
+        "--out",
+        help="Where to write your signed acceptance. Send this file to the current owner.",
     ),
     github_user: str = typer.Option("", "--github-user"),
 ) -> None:
-    """Transfer a package's publisher key. Owner-only — current owner signs."""
-    from robot_md.actuator import (
-        RPN_PATTERN,
-        _build_transfer_body,
-        _read_pub_keys_from_pem,
+    """New owner, step 1 of a transfer: sign an acceptance with the key that will own it."""
+    import json as _json
+
+    from robot_md.actuator import RPN_PATTERN, _build_transfer_accept
+    from robot_md.publisher_key import load_or_mint_publisher_key
+
+    if not RPN_PATTERN.match(rpn):
+        typer.secho(f"Malformed RPN: {rpn}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(FILE_ERROR)
+    if not github_user:
+        github_user = _resolve_github_user_or_fail()
+
+    kp = load_or_mint_publisher_key(github_user)
+    out.write_text(_json.dumps(_build_transfer_accept(rpn, kp), indent=2) + "\n")
+    typer.echo(
+        f"Wrote {out}. It holds only public keys and a signature; "
+        f"send it to the current owner of {rpn}."
     )
+
+
+@actuator_app.command("transfer")
+def actuator_transfer_cmd(
+    rpn: str = typer.Argument(..., help="The RPN to transfer."),
+    accept: Path = typer.Option(
+        ...,
+        "--accept",
+        help="The new owner's signed acceptance (from `robot-md actuator transfer-accept`).",
+    ),
+    github_user: str = typer.Option("", "--github-user"),
+) -> None:
+    """Current owner, step 2 of a transfer: co-sign and send it. Owner-only."""
+    from robot_md.actuator import RPN_PATTERN, _build_transfer_body, _read_transfer_accept
     from robot_md.publisher_key import load_or_mint_publisher_key
     from robot_md.rrf_packages import PackageNotFoundError, transfer_package
 
     if not RPN_PATTERN.match(rpn):
         typer.secho(f"Malformed RPN: {rpn}", fg=typer.colors.RED, err=True)
         raise typer.Exit(FILE_ERROR)
+    try:
+        by_new = _read_transfer_accept(accept, rpn)
+    except (OSError, ValueError) as e:
+        typer.secho(f"Cannot use {accept}: {e}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(FILE_ERROR) from e
 
     if not github_user:
         github_user = _resolve_github_user_or_fail()
 
-    new_pq_pub, new_pq_kid, new_ed_pub = _read_pub_keys_from_pem(to_key)
     kp = load_or_mint_publisher_key(github_user)
-    body = _build_transfer_body(new_pq_pub, new_pq_kid, new_ed_pub, kp)
+    by_old = _build_transfer_body(
+        rpn, by_new["new_pq_signing_pub"], by_new["new_pq_kid"], by_new["new_ed25519_pub"], kp
+    )
     try:
-        transfer_package(rpn, signed_body=body)
-        typer.echo(f"Transferred {rpn} to publisher {new_pq_kid}")
+        transfer_package(rpn, signed_body={"by_old_key": by_old, "by_new_key": by_new})
+        typer.echo(f"Transferred {rpn} to publisher {by_new['new_pq_kid']}")
     except PackageNotFoundError:
         typer.secho(f"No package with RPN {rpn}", fg=typer.colors.RED, err=True)
         raise typer.Exit(FILE_ERROR) from None
