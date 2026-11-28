@@ -29,6 +29,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
     for bob until robot-md adds those lines, and the gateway's rollout says
     bob mustn't run unattended before then. 2.0.1 doesn't change the unit.
 
+## [2.1.0] - 2026-11-28
+
+Package commands work with the registry again after RRF#147. Minor, not patch:
+`actuator transfer` changed its options (`--to-key` is replaced by `--accept`) and
+`actuator transfer-accept` is new.
+
 ### Fixed
 
 - `actuator publish --version-update`, `actuator revoke` and `actuator transfer`
@@ -39,7 +45,6 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   new owner runs `robot-md actuator transfer-accept RPN --out accept.json` and sends
   the file; the current owner runs `robot-md actuator transfer RPN --accept accept.json`.
   `--to-key` is gone: a public key alone cannot prove the new owner holds it.
-
 - **`hotplug_confirm` bind is idempotent.** Repeating a bind on the same
   event merged the driver into ROBOT.md a second time and only then reported
   `already_resolved`, so the manifest ended up with the driver twice. The tool
