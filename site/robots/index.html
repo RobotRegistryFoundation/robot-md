@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Registered robots — ROBOT.md</title>
-<meta name="description" content="Browse robots registered on the Robot Registry Foundation. Live data from rcan.dev. Each card links to the robot's public resolver and its ROBOT.md entry.">
+<meta name="description" content="Browse robots registered on the Robot Registry Foundation. Live data from robotregistryfoundation.org. Each card links to the robot's public resolver and its ROBOT.md entry.">
 <meta name="theme-color" content="var(--paper)">
 <meta property="og:title" content="Registered robots — ROBOT.md">
 <meta property="og:description" content="Browse the live list of robots registered with ROBOT.md / RCAN.">
@@ -82,7 +82,7 @@
 <header class="page">
   <div class="kicker">§ The registry</div>
   <h1>Registered robots</h1>
-  <p class="lede">Every robot below was minted on rcan.dev with <code style="font-family:var(--mono);background:var(--paper-2);padding:1px 6px">robot-md register</code>. Data refreshes on page load. Each card shows the record's verification tier: tiers record who vouched for a record and with what evidence, and none of them is a safety certification.</p>
+  <p class="lede">Every robot below is registered at robotregistryfoundation.org, for example with <code style="font-family:var(--mono);background:var(--paper-2);padding:1px 6px">robot-md register</code>. Data refreshes on page load. Each card shows the record's verification tier: tiers record who vouched for a record and with what evidence, and none of them is a safety certification.</p>
 </header>
 
 <div id="summary" class="summary" aria-live="polite">
@@ -90,120 +90,16 @@
 </div>
 
 <div id="grid" class="grid" aria-live="polite">
-  <div class="state" id="state">Fetching from <code>rcan.dev/api/v1/robots</code>…</div>
+  <div class="state" id="state">Fetching from <code>robotregistryfoundation.org/v2/robots/register</code>…</div>
 </div>
 
 <footer>
-  <span>Source: <a href="https://rcan.dev/api/v1/robots">rcan.dev/api/v1/robots</a></span>
+  <span>Source: <a href="https://robotregistryfoundation.org/v2/robots/register">robotregistryfoundation.org/v2/robots/register</a></span>
   <span>Register yours: <code>pip install robot-md &amp;&amp; robot-md init my-bot --preset so-arm101 --register</code></span>
 </footer>
 
 </div>
 
-<script>
-(function() {
-  const API = "https://rcan.dev/api/v1/robots?limit=100";
-  const grid = document.getElementById("grid");
-  const summary = document.getElementById("summary");
-  const state = document.getElementById("state");
-
-  function escape(s) {
-    if (s === undefined || s === null) return "";
-    return String(s)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
-  }
-
-  // Tier values are part of the registry format and stay as they are. The labels say
-  // what the registry does: owners request upgrades with an evidence URL, and nothing
-  // reviews the evidence. None of the tiers is a certification or an accreditation.
-  const TIER_LABELS = { certified: "owner evidence", accredited: "owner evidence, unreviewed" };
-  function tierLabel(t) { return TIER_LABELS[t] || t; }
-
-  function fmtDate(iso) {
-    if (!iso) return "";
-    try {
-      const d = new Date(iso);
-      return d.toISOString().slice(0, 10); // YYYY-MM-DD
-    } catch (e) { return iso; }
-  }
-
-  function card(r) {
-    const rrn = escape(r.rrn);
-    const resolver = `https://rcan.dev/r/${rrn}`;
-    const name = escape(r.device_id || r.model || "unnamed");
-    const model = escape([r.manufacturer, r.model, r.version].filter(Boolean).join(" · "));
-    const desc = escape(r.description || "No description provided.");
-    const tier = escape((r.verification_tier || "community").toLowerCase());
-    const registered = escape(fmtDate(r.registered_at));
-
-    return `
-      <article class="card">
-        <a class="cover" href="${resolver}" aria-label="View ${name}"></a>
-        <div class="rrn">${rrn}</div>
-        <h2>${name}</h2>
-        <div class="model">${model}</div>
-        <div class="desc">${desc}</div>
-        <span class="tier ${tier}">${escape(tierLabel(tier))}</span>
-        <div class="meta">
-          <span>registered ${registered}</span>
-          <span class="arrow">→</span>
-        </div>
-      </article>
-    `;
-  }
-
-  fetch(API, { headers: { "Accept": "application/json" } })
-    .then(r => {
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      return r.json();
-    })
-    .then(data => {
-      const robots = Array.isArray(data.robots) ? data.robots : [];
-      const total = data.total ?? robots.length;
-
-      if (robots.length === 0) {
-        state.textContent = "No robots registered yet. Be the first: " +
-          "pip install robot-md && robot-md init my-bot --preset so-arm101 --register";
-        summary.innerHTML = `<span><b>0</b> robots</span>`;
-        return;
-      }
-
-      // Filter out obvious test entries for the homepage view.
-      const real = robots.filter(r => {
-        const m = (r.manufacturer || "").toLowerCase();
-        const d = (r.description || "").trim();
-        return m !== "test" && d !== "" || r.verification_tier !== "community";
-      });
-      const display = real.length > 0 ? real : robots;
-
-      const tiers = {};
-      display.forEach(r => {
-        const t = (r.verification_tier || "community").toLowerCase();
-        tiers[t] = (tiers[t] || 0) + 1;
-      });
-      const tierStr = Object.entries(tiers)
-        .map(([t, n]) => `${n} ${escape(tierLabel(t))}`).join(" · ");
-
-      summary.innerHTML = `
-        <span><b>${display.length}</b> robots shown</span>
-        <span><b>${total}</b> total registered</span>
-        <span>${tierStr}</span>
-      `;
-
-      grid.innerHTML = display.map(card).join("");
-    })
-    .catch(err => {
-      grid.innerHTML = "";
-      state.textContent = "Failed to load registry: " + err.message;
-      state.classList.add("err");
-      grid.appendChild(state);
-      summary.innerHTML = `<span>Registry unreachable</span>`;
-    });
-})();
-</script>
+<script src="/js/robots.js" defer></script>
 </body>
 </html>
