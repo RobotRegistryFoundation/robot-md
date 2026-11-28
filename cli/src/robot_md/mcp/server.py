@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import functools
 import json
+import os
 import sys
 import threading
 from pathlib import Path
@@ -127,7 +128,22 @@ def build_server(ctx: McpContext):
             await sub.stop()
             await fallback.stop()
 
-    server = FastMCP("robot-md", lifespan=_lifespan)
+    from robot_md.mcp.resources import _sanitize_robot_name
+
+    robot_name = _sanitize_robot_name(ctx.spec.metadata.robot_name if ctx.spec else None)
+
+    _instructions = (
+        f"You are connected to the robot-md MCP server for `{robot_name}`. "
+        f"Read `robot-md://{robot_name}/context` (or `/identity`, `/capabilities`, `/safety`, "
+        f"`/frontmatter`, `/body`) before acting or summarizing the robot; do not invent "
+        "capabilities or limits not declared in ROBOT.md. "
+        "All physical motion goes exclusively through robot-md-gateway (never directly from this "
+        "process). The `estop` tool is a software stop, not an ISO 13850 hardware E-stop — a "
+        "person at the machine must be able to reach an independent hardware stop. "
+        "A chat reply is never human-in-the-loop authorization."
+    )
+
+    server = FastMCP("robot-md", instructions=_instructions, lifespan=_lifespan)
 
     # SP-AN v2: attach lowlevel subscribe/unsubscribe handlers to the
     # underlying mcp.server.lowlevel.Server. FastMCP doesn't expose these
@@ -692,10 +708,44 @@ def build_server(ctx: McpContext):
             choice_index=choice_index,
         )
 
-    from robot_md.mcp.resources import _sanitize_robot_name
+    # ── Core manifest resources (parity with robot-md-mcp; live-reloaded) ────
+    @server.resource(f"robot-md://{robot_name}/identity", mime_type="text/plain")
+    def _resource_identity() -> str:
+        from robot_md.mcp.resources import identity as _identity
 
-    robot_name = _sanitize_robot_name(ctx.spec.metadata.robot_name if ctx.spec else None)
+        return _identity(ctx)
 
+    @server.resource(f"robot-md://{robot_name}/context", mime_type="text/markdown")
+    def _resource_context() -> str:
+        from robot_md.mcp.resources import context as _context
+
+        return _context(ctx)
+
+    @server.resource(f"robot-md://{robot_name}/frontmatter", mime_type="application/json")
+    def _resource_frontmatter() -> str:
+        from robot_md.mcp.resources import frontmatter as _frontmatter
+
+        return json.dumps(_frontmatter(ctx), indent=2, default=str)
+
+    @server.resource(f"robot-md://{robot_name}/capabilities", mime_type="application/json")
+    def _resource_capabilities() -> str:
+        from robot_md.mcp.resources import capabilities as _capabilities
+
+        return json.dumps(_capabilities(ctx), indent=2, default=str)
+
+    @server.resource(f"robot-md://{robot_name}/safety", mime_type="application/json")
+    def _resource_safety() -> str:
+        from robot_md.mcp.resources import safety as _safety
+
+        return json.dumps(_safety(ctx), indent=2, default=str)
+
+    @server.resource(f"robot-md://{robot_name}/body", mime_type="text/markdown")
+    def _resource_body() -> str:
+        from robot_md.mcp.resources import body as _body
+
+        return _body(ctx)
+
+    # ── Runtime resources ────────────────────────────────────────────────────
     @server.resource(f"robot-md://{robot_name}/learned_skills", mime_type="application/json")
     def _resource_learned_skills() -> str:
         import json
@@ -895,6 +945,8 @@ def start_gateway_check(ctx: McpContext, *, timeout_s: float = 2.0) -> threading
     """
 
     def _run() -> None:
+        if os.environ.get("ROBOT_MD_SKIP_GATEWAY_CHECK") == "1":
+            return
         try:
             config = gateway_client.config_for_context(ctx)
             result = gateway_client.check_gateway_generation(config, timeout_s=timeout_s)
