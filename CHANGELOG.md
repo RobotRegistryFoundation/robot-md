@@ -31,6 +31,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- `actuator publish --version-update`, `actuator revoke` and `actuator transfer`
+  work again against robotregistryfoundation.org. The registry now requires every
+  signed package body to name its RPN and its action (RRF#147), so a signature for
+  one package or action cannot be replayed against another.
+- `actuator transfer` is now two steps, because RRF needs both owners to sign: the
+  new owner runs `robot-md actuator transfer-accept RPN --out accept.json` and sends
+  the file; the current owner runs `robot-md actuator transfer RPN --accept accept.json`.
+  `--to-key` is gone: a public key alone cannot prove the new owner holds it.
+
 - **`hotplug_confirm` bind is idempotent.** Repeating a bind on the same
   event merged the driver into ROBOT.md a second time and only then reported
   `already_resolved`, so the manifest ended up with the driver twice. The tool

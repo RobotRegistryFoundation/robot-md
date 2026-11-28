@@ -340,17 +340,28 @@ def _build_register_body(meta: dict, kp: KeyPair) -> dict:
     return _sign(fields, kp)
 
 
-def _build_version_body(version: str, kp: KeyPair) -> dict:
-    return _sign({"version": version}, kp)
+# RRF binds every signed package body to its RPN and to one action, so a signature
+# made for one package or one action cannot be replayed against another.
 
 
-def _build_revoke_body(reason: str, kp: KeyPair) -> dict:
-    return _sign({"reason": reason}, kp)
+def _build_version_body(rpn: str, version: str, kp: KeyPair) -> dict:
+    return _sign({"rpn": rpn, "action": "version", "version": version}, kp)
 
 
-def _build_transfer_body(new_pq_pub: str, new_pq_kid: str, new_ed_pub: str, kp: KeyPair) -> dict:
+def _build_revoke_body(rpn: str, reason: str, kp: KeyPair) -> dict:
+    return _sign({"rpn": rpn, "action": "revoke", "reason": reason}, kp)
+
+
+def _build_transfer_body(
+    rpn: str, new_pq_pub: str, new_pq_kid: str, new_ed_pub: str, kp: KeyPair
+) -> dict:
+    """One half of a transfer. RRF needs two: the current owner signs (`by_old_key`)
+    and the new owner signs the same fields with the new key (`by_new_key`), which
+    proves they hold it."""
     return _sign(
         {
+            "rpn": rpn,
+            "action": "transfer",
             "new_pq_signing_pub": new_pq_pub,
             "new_pq_kid": new_pq_kid,
             "new_ed25519_pub": new_ed_pub,
@@ -359,17 +370,31 @@ def _build_transfer_body(new_pq_pub: str, new_pq_kid: str, new_ed_pub: str, kp: 
     )
 
 
-def _read_pub_keys_from_pem(pem_path: Path) -> tuple[str, str, str]:
-    """Extract (pq_signing_pub_b64, pq_kid, ed25519_pub_b64) from a PEM bundle.
+def _build_transfer_accept(rpn: str, kp: KeyPair) -> dict:
+    """The new owner's half of a transfer, signed with the key that will own the package."""
+    return _build_transfer_body(
+        rpn,
+        base64.b64encode(kp.pq_signing_pub).decode(),
+        kp.pq_kid,
+        base64.b64encode(kp.ed25519_pub).decode(),
+        kp,
+    )
 
-    Format: a PEM file with a sidecar metadata.json next to it. Pattern after how
-    publisher_key writes the private bundle.
-    """
-    metadata_path = pem_path.with_suffix(".metadata.json")
-    if not metadata_path.is_file():
-        raise FileNotFoundError(f"missing sidecar metadata: {metadata_path}")
-    meta = json.loads(metadata_path.read_text())
-    return meta["pq_signing_pub"], meta["pq_kid"], meta["ed25519_pub"]
+
+_TRANSFER_FIELDS = ("rpn", "action", "new_pq_signing_pub", "new_pq_kid", "new_ed25519_pub")
+
+
+def _read_transfer_accept(path: Path, rpn: str) -> dict:
+    """Load and sanity-check the new owner's signed acceptance."""
+    env = json.loads(path.read_text())
+    missing = [k for k in _TRANSFER_FIELDS if not env.get(k)]
+    if missing or "sig" not in env:
+        raise ValueError(
+            f"{path} is not a transfer acceptance (missing {', '.join(missing) or 'sig'})"
+        )
+    if env["rpn"] != rpn or env["action"] != "transfer":
+        raise ValueError(f"{path} accepts {env['rpn']}, not {rpn}")
+    return env
 
 
 def actuator_publish_first_time(pkg_dir: Path, *, github_user: str) -> dict:
@@ -392,5 +417,5 @@ def actuator_publish_version_update(pkg_dir: Path, *, github_user: str) -> dict:
             "Run `robot-md actuator publish` (without --version-update flag) first."
         )
     kp = load_or_mint_publisher_key(github_user)
-    body = _build_version_body(meta["version"], kp)
+    body = _build_version_body(rpn, meta["version"], kp)
     return append_version(rpn, signed_body=body)
