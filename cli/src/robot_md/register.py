@@ -57,6 +57,24 @@ def load_apikey(rrn: str) -> str | None:
     return p.read_text().strip() or None
 
 
+def robot_page_url(rrn: str, endpoint: str) -> str:
+    """The human-readable page for `rrn` on the registry that `endpoint` belongs to."""
+    base = endpoint.split("/v2/", 1)[0].rstrip("/") if "/v2/" in endpoint else "https://robotregistryfoundation.org"
+    return f"{base}/r/{rrn}"
+
+
+def registered_summary(rrn: str, endpoint: str) -> str:
+    """What `robot-md register` prints after a successful mint."""
+    key_path = _keystore_dir() / f"{rrn}.signing.json"
+    return (
+        f"\n✓ registered on RRF\n"
+        f"  RRN:         {rrn} (written to ROBOT.md)\n"
+        f"  Robot page:  {robot_page_url(rrn, endpoint)}\n"
+        f"  Private key: {key_path}\n"
+        f"               Back it up. You need it to rotate keys, transfer or remove this robot."
+    )
+
+
 def delete_from_rrf(endpoint: str, rrn: str, api_key: str, *, timeout: float = 15.0) -> None:
     """DELETE `endpoint/rrn` with `Authorization: Bearer <api_key>`.
 
@@ -722,10 +740,5 @@ def cli_register(
         print(f"  Exported keypair + apikey to {export_dir}", file=sys.stderr)
 
     # 6. Friendly output.
-    print(
-        f"\n✓ registered on RRF\n  RRN: {result.rrn}\n  Record URL: {result.record_url or '—'}",
-        file=sys.stderr,
-    )
-    public_url = f"https://rcan.dev/r/{result.rrn}"
-    print(f"Public resolver: {public_url}", file=sys.stderr)
+    print(registered_summary(result.rrn, endpoint), file=sys.stderr)
     return 0
