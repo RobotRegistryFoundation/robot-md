@@ -7,6 +7,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [2.2.1] - 2026-11-30
+
+### Fixed
+
+- **`robot-md init` installs the arm driver when robot-md runs from a
+  virtualenv.** It ran `pip install --user`, which pip refuses inside any
+  virtualenv, so under `uvx`, `pipx`, `uv tool` or a plain venv the
+  install-backend step failed and `init` stopped. It now installs into the
+  environment robot-md runs in: with pip where there is one, with
+  `uv pip install --python <that interpreter>` where there is not (uv-made
+  environments have no pip), and with a clear message naming the command to
+  run when there is neither. Outside a virtualenv it still uses `--user`,
+  with `--break-system-packages` on an externally managed Python.
+- The test suite no longer installs real packages from PyPI: every `init`
+  flow in the tests gets a stubbed install step.
+
 ## [2.2.0] - 2026-11-30
 
 robot-md-gateway 0.5.0a11 is on PyPI, the first release with

@@ -90,16 +90,56 @@ class InstallResult:
     stderr: str = ""
 
 
+def in_virtualenv() -> bool:
+    """True when this Python runs inside a virtualenv (venv, uv, uvx, pipx)."""
+    return sys.prefix != sys.base_prefix
+
+
+def install_command(spec: str) -> list[str] | None:
+    """The command that installs `spec` into the environment robot-md runs in.
+
+    - Inside a virtualenv: plain `pip install` there (pip refuses `--user` in a
+      virtualenv). Environments made by uv (uvx, `uv tool`, `uv venv`) have no
+      pip, so use `uv pip install --python <this interpreter>` when uv is on
+      PATH. None when neither is available.
+    - Otherwise: `pip install --user`, adding `--break-system-packages` where
+      the system Python is externally managed (PEP 668).
+    """
+    import importlib.util
+    import shutil
+
+    if in_virtualenv():
+        if importlib.util.find_spec("pip") is not None:
+            return [sys.executable, "-m", "pip", "install", spec]
+        uv = shutil.which("uv")
+        if uv:
+            return [uv, "pip", "install", "--python", sys.executable, spec]
+        return None
+    cmd = [sys.executable, "-m", "pip", "install", "--user", spec]
+    if is_externally_managed_env():
+        cmd.insert(cmd.index("install") + 1, "--break-system-packages")
+    return cmd
+
+
 def install_one(package: str, *, min_version: str = "") -> InstallResult:
-    """Run `pip install --user [--break-system-packages] <pkg>[>=ver]`.
+    """Install one backend package into the environment robot-md runs in.
 
     Emits a one-line stderr explanation when --break-system-packages is added
     so the operator can see the workaround without surprise.
     """
     spec = package + (f">={min_version}" if min_version else "")
-    cmd = [sys.executable, "-m", "pip", "install", "--user", spec]
-    if is_externally_managed_env():
-        cmd.insert(cmd.index("install") + 1, "--break-system-packages")
+    cmd = install_command(spec)
+    if cmd is None:
+        return InstallResult(
+            package=package,
+            ok=False,
+            stderr=(
+                f"this Python environment ({sys.prefix}) has neither pip nor uv; "
+                f"install {spec} into it yourself, for example with `uv pip install "
+                f"--python {sys.executable} '{spec}'`"
+            ),
+        )
+    if "--break-system-packages" in cmd:
         sys.stderr.write(
             "⚠ Adding --break-system-packages because this Python install is "
             "externally-managed (PEP 668). Consider pipx for a cleaner future install.\n"

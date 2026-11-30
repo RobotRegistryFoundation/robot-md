@@ -199,3 +199,17 @@ def gateway_env(monkeypatch, fake_gateway, tmp_path):
     monkeypatch.setenv(gateway_client.ENV_BEARER, TEST_BEARER)
     monkeypatch.setenv(gateway_client.ENV_RURI, TEST_RURI)
     return fake_gateway
+
+
+@pytest.fixture(autouse=True)
+def _no_real_backend_install(monkeypatch):
+    """`robot-md init` installs backend packages (so-arm101-actuator, …) with pip.
+    A test must never install real packages, so every init flow gets a stub
+    that reports success. Tests of install_one itself import the real function
+    by name and stub subprocess.run instead."""
+    from robot_md.init_phases import install_backend
+
+    def fake_install(package, *, min_version=""):
+        return install_backend.InstallResult(package=package, ok=True, stdout="stubbed in tests", stderr="")
+
+    monkeypatch.setattr(install_backend, "install_one", fake_install)
