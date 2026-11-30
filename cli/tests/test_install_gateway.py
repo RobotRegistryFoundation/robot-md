@@ -151,17 +151,30 @@ def test_a_commission_gate_refuses_the_clear_too():
 
 
 def test_the_texts_install_gateway_writes_qualify_the_safety_routes():
-    """Every install today gets robot-md-gateway 0.5.0a9, which serves neither
-    /v1/safety route, and a gateway with #35 that requires signatures refuses
-    an unsigned clear. The next steps and the bearers.yaml comment say both."""
+    """Every install now gets robot-md-gateway 0.5.0a11 or later, which serves
+    both /v1/safety routes and starts held, and a gateway that requires
+    signatures refuses an unsigned clear. The next steps say so, and no longer
+    tell anyone to skip the heartbeat and the clear."""
     from robot_md.install_gateway import NEXT_STEPS
 
-    assert "skip 4 and 5" in NEXT_STEPS
-    assert "#35 or later" in NEXT_STEPS
+    assert "skip 4 and 5" not in NEXT_STEPS
+    assert "starts held" in NEXT_STEPS
     assert "ESTOP_CLEAR" in NEXT_STEPS
     bearers = render_default_bearers()
     assert "#35 or later" in bearers
     assert "ESTOP_CLEAR" in bearers
+
+
+def test_the_unit_and_the_gateway_it_installs_ship_together():
+    """Type=notify needs a gateway that sends READY=1 (robot-md-gateway#37,
+    first on PyPI in 0.5.0a11): an older one under it fails to start after
+    90 s. So the unit's watchdog lines and the gateway floor go together."""
+    from robot_md.install_gateway import GATEWAY_REQUIREMENT, render_systemd_unit
+
+    unit = render_systemd_unit()
+    for line in ("Type=notify", "NotifyAccess=main", "WatchdogSec=5s", "StateDirectory=robot-md-gateway"):
+        assert line in unit.splitlines(), line
+    assert GATEWAY_REQUIREMENT == "robot-md-gateway>=0.5.0a11"
 
 
 def _allowlist() -> list[str]:

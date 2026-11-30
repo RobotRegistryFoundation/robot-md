@@ -34,6 +34,10 @@ _RULES: list = [
         PackageMatch(
             package="so-arm101-actuator",
             reason="Feetech servo bus detected — the SO-ARM101 driver is the supported backend.",
+            # 0.3.0 declares the arm's stop (so-arm101-actuator#8); on 0.2.2
+            # `arm.estop` does not exist and nothing can stop the arm through
+            # the gateway.
+            min_version="0.3.0",
             rpn="RPN-000000000002",
         ),
     ),
