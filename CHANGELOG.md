@@ -7,27 +7,33 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
-**Checklist for the first release after robot-md-gateway#35 is published.**
+## [2.2.0] - 2026-11-30
 
-- [ ] Raise the `robot-md-gateway` floor in `cli/pyproject.toml` to that
-  release, and require so-arm101-actuator with
-  RobotRegistryFoundation/so-arm101-actuator#8 (0.2.2 on PyPI declares no
-  stop, so `arm.estop` fails there). Until then, on 0.5.0a9, the MCP `estop`
-  must pass every gate a motion does, so a manifest-pin mismatch, a missing
-  signing key or a failed key lookup refuses it, and the gateway doesn't stop
-  the arm when heartbeats stop. The MCP server warns at startup when it finds
-  such a gateway (2.0.1, Changed).
-  - [ ] **robot-md-gateway#37, the systemd watchdog (R2-18):**
-    `install-gateway`'s unit needs four lines, `Type=notify`,
-    `NotifyAccess=main`, `WatchdogSec=5s` and `StateDirectory=` (for example
-    `StateDirectory=robot-md-gateway`), but only once the gateway floor is a
-    release that carries #37 and sends `READY=1`. An older gateway under
-    `Type=notify` fails to start after 90 s, so the unit change and the floor
-    change ship together. #37 keeps its clean-shutdown marker in the state
-    directory. Without one, every gateway start sends the declared stops: that
-    fails safe, but so-arm101 then boots latched every time. #37 does nothing
-    for bob until robot-md adds those lines, and the gateway's rollout says
-    bob mustn't run unattended before then. 2.0.1 doesn't change the unit.
+robot-md-gateway 0.5.0a11 is on PyPI, the first release with
+robot-md-gateway#35 (a declared stop always gets through; the gateway stops
+the arm when heartbeats stop) and #37 (systemd watchdog). This release
+requires it and finishes the checklist that waited for it.
+
+### Changed
+
+- **The gateway floor is `robot-md-gateway>=0.5.0a11`**, in `cli/pyproject.toml`
+  and in what `install-gateway` installs into `/opt/robot-md-gateway/.venv`.
+- **`install-gateway`'s systemd unit adds the watchdog (R2-18):**
+  `Type=notify`, `NotifyAccess=main`, `WatchdogSec=5s` and
+  `StateDirectory=robot-md-gateway`. If the gateway's safety watchdog dies or
+  stops ticking, systemd stops the gateway and starts it again, held. The
+  gateway keeps its clean-shutdown marker in `/var/lib/robot-md-gateway`; a
+  start without one sends every declared stop first. The unit and the floor
+  ship together because an older gateway under `Type=notify` fails to start
+  after 90 s.
+  An existing install keeps its old unit: `install-gateway` does nothing on a
+  gateway that is already installed and active. To pick this up, upgrade the
+  gateway in `/opt/robot-md-gateway/.venv` first, then rewrite the unit.
+- **`robot-md init` installs `so-arm101-actuator>=0.3.0`** for a Feetech servo
+  bus. 0.3.0 declares the arm's stop (RobotRegistryFoundation/so-arm101-actuator#8);
+  on 0.2.2 `arm.estop` does not exist.
+- `install-gateway`'s next steps no longer say to skip the heartbeat and the
+  clear: every gateway it installs starts held and serves both routes.
 
 ## [2.1.0] - 2026-11-28
 

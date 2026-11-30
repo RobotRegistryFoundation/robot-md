@@ -37,6 +37,11 @@ MANIFEST_PATH = f"{CONFIG_DIR}/ROBOT.md"
 #: has it (0.5.0a9, and robot-md-gateway#35): an answer only the gateway gives.
 HEALTH_URL = "http://127.0.0.1:8080/v1/audit/last"
 
+#: The gateway this installer installs. 0.5.0a11 is the first release on PyPI
+#: that sends READY=1 and WATCHDOG=1 (robot-md-gateway#37), which the unit's
+#: Type=notify needs: an older gateway under it fails to start after 90 s.
+GATEWAY_REQUIREMENT = "robot-md-gateway>=0.5.0a11"
+
 #: Shortest token `install-gateway` accepts in bearers.yaml.
 #: `secrets.token_urlsafe(32)`, which it generates, gives 43 characters.
 MIN_TOKEN_CHARS = 32
@@ -57,6 +62,19 @@ Wants=network-online.target
 AssertPathExists={BEARERS_PATH}
 
 [Service]
+# The gateway's safety watchdog tells systemd it is ticking: READY=1 after its
+# first tick, then WATCHDOG=1 every quarter of WatchdogSec. If it dies or stops
+# ticking, systemd stops the gateway and Restart=on-failure starts it again,
+# held. Needs robot-md-gateway 0.5.0a11 or later (robot-md-gateway#37).
+Type=notify
+NotifyAccess=main
+WatchdogSec=5s
+# Where the gateway keeps its clean-shutdown marker ($STATE_DIRECTORY, here
+# /var/lib/robot-md-gateway, writable under ProtectSystem=strict). A start that
+# finds no marker (after a watchdog kill, a crash or a stop while armed) sends
+# every declared stop before it serves anything. A clean stop while held leaves
+# one, so the next start leaves the hardware alone.
+StateDirectory=robot-md-gateway
 User=robot-md-gateway
 Group=robot-md-gateway
 # On a stock Raspberry Pi OS the serial ports are root:dialout 0660, and nothing
@@ -567,15 +585,12 @@ next steps:
   2. read the tokens with: sudo cat {BEARERS_PATH}
   3. give the actuate token to the agent's client, and the supervisor token to
      the supervising person's device: never the agent's host, never the robot.
-  4. robot-md-gateway with #35 or later only, which starts held and moves
-     nothing until 4 and 5 are done: from that device, POST
-     /v1/safety/heartbeat at least every 3 s.
+  4. the gateway starts held and moves nothing until 4 and 5 are done: from
+     that device, POST /v1/safety/heartbeat at least every 3 s.
   5. then, as the operator, POST /v1/safety/clear with the commission token,
      as a signed ESTOP_CLEAR body where the gateway requires signatures (a
      gateway.env install-gateway writes does). robot-md-gateway's own
-     `heartbeat` and `clear` commands send both (robot-md-gateway#36, not
-     merged yet).
-     On 0.5.0a9 and earlier, skip 4 and 5: neither route exists."""
+     `heartbeat` and `clear` commands send both."""
 
 
 def _disable_unit_if_enabled(sudo: list[str]) -> None:
@@ -658,7 +673,7 @@ def install_gateway(
         [*sudo, "chown", "root", CONFIG_DIR],
         [*sudo, "chmod", "go-w", CONFIG_DIR],
         [*sudo, "python3", "-I", "-m", "venv", "/opt/robot-md-gateway/.venv"],
-        [*sudo, "/opt/robot-md-gateway/.venv/bin/pip", "install", "robot-md-gateway"],
+        [*sudo, "/opt/robot-md-gateway/.venv/bin/pip", "install", GATEWAY_REQUIREMENT],
     ]
     for cmd in steps:
         r = subprocess.run(cmd)
