@@ -121,6 +121,7 @@ def test_install_one_invokes_pip_with_break_system_packages_when_externally_mana
         )
 
     with (
+        patch("robot_md.init_phases.install_backend.in_virtualenv", return_value=False),
         patch("robot_md.init_phases.install_backend.is_externally_managed_env", return_value=True),
         patch("subprocess.run", side_effect=fake_run),
     ):
@@ -148,6 +149,57 @@ def test_install_one_omits_break_system_packages_in_venv():
         install_one("oak-d-actuator")
 
     assert not any("--break-system-packages" in arg for arg in captured[0])
+
+
+def _captured_run(captured):
+    def fake_run(cmd, **kwargs):
+        captured.append(cmd)
+        from subprocess import CompletedProcess
+
+        return CompletedProcess(cmd, returncode=0, stdout="", stderr="")
+
+    return fake_run
+
+
+def test_in_a_virtualenv_with_pip_it_installs_there_without_user():
+    """pip refuses --user inside a virtualenv, so it must not be passed there."""
+    captured = []
+    with (
+        patch("robot_md.init_phases.install_backend.in_virtualenv", return_value=True),
+        patch("importlib.util.find_spec", return_value=object()),
+        patch("subprocess.run", side_effect=_captured_run(captured)),
+    ):
+        r = install_one("so-arm101-actuator", min_version="0.3.0")
+    assert r.ok
+    assert captured[0][1:] == ["-m", "pip", "install", "so-arm101-actuator>=0.3.0"]
+
+
+def test_in_a_uv_environment_without_pip_it_uses_uv():
+    """uvx and `uv venv` environments have no pip; uv installs into them."""
+    captured = []
+    with (
+        patch("robot_md.init_phases.install_backend.in_virtualenv", return_value=True),
+        patch("importlib.util.find_spec", return_value=None),
+        patch("shutil.which", return_value="/usr/bin/uv"),
+        patch("subprocess.run", side_effect=_captured_run(captured)),
+    ):
+        r = install_one("so-arm101-actuator", min_version="0.3.0")
+    assert r.ok
+    assert captured[0][:4] == ["/usr/bin/uv", "pip", "install", "--python"]
+    assert captured[0][-1] == "so-arm101-actuator>=0.3.0"
+
+
+def test_with_neither_pip_nor_uv_it_says_what_to_run_and_runs_nothing():
+    captured = []
+    with (
+        patch("robot_md.init_phases.install_backend.in_virtualenv", return_value=True),
+        patch("importlib.util.find_spec", return_value=None),
+        patch("shutil.which", return_value=None),
+        patch("subprocess.run", side_effect=_captured_run(captured)),
+    ):
+        r = install_one("so-arm101-actuator", min_version="0.3.0")
+    assert not r.ok and captured == []
+    assert "neither pip nor uv" in r.stderr and "so-arm101-actuator>=0.3.0" in r.stderr
 
 
 def test_phase_install_backend_returns_ok_when_all_succeed():
