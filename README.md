@@ -96,7 +96,7 @@ Two on-ramps, same destination — Claude Code as the planner, robot-md-gateway 
 
 **For:** operators at a shell prompt on the robot (or a dev laptop with the robot plugged in).
 
-One command does most of it — install, scan, draft, register, and generate a project-root `CLAUDE.md`. Then add the MCP server:
+One command does most of it: install, scan, draft, register, and generate a project-root `CLAUDE.md`. Then add the MCP server:
 
 ```bash
 pip install robot-md && robot-md init my-bob --preset so-arm101 --register \
@@ -229,8 +229,8 @@ robot-md context examples/bob.ROBOT.md | head -10
 Beyond the initial setup, the rest of the package is designed so that **Claude Code and other agent harnesses can recognize when to invoke it**, without the operator naming specific tools. Three surfaces work together:
 
 - **`CLAUDE.md` in the project root** — generate with `robot-md claude-md ROBOT.md`. Teaches Claude which operator intents should dispatch which verb (safety → check HITL gates, "broken" → `doctor`, motion → robot-md-gateway, with a person at the machine). Read at session start.
-- **MCP server descriptions** — both MCP servers advertise a server-level `instructions` field plus intent-matchable descriptions on every resource and tool. Any MCP client routes to the right resource by description alone.
-- **Claude Code plugin** at [`RobotRegistryFoundation/claude-code-plugins`](https://github.com/RobotRegistryFoundation/claude-code-plugins) — ships the `using-robot-md`, `bounded-embodiment` and `rrf-registry` skills and starts the CLI's MCP server. Install via `/plugin marketplace add RobotRegistryFoundation/claude-code-plugins` + `/plugin install robot-md@robotregistryfoundation`. The version in the Claude plugin directory has the same skills without the server; add the server yourself with the line above.
+- **MCP server descriptions:** both MCP servers advertise a server-level `instructions` field plus intent-matchable descriptions on every resource and tool. Any MCP client routes to the right resource by description alone.
+- **Claude Code plugin** at [`RobotRegistryFoundation/claude-code-plugins`](https://github.com/RobotRegistryFoundation/claude-code-plugins) ships the `using-robot-md`, `bounded-embodiment` and `rrf-registry` skills and starts the CLI's MCP server. Install via `/plugin marketplace add RobotRegistryFoundation/claude-code-plugins` + `/plugin install robot-md@robotregistryfoundation`. The version in the Claude plugin directory has the same skills without the server; add the server yourself with the line above.
 
 ## Claude integration
 
@@ -239,13 +239,13 @@ Beyond the initial setup, the rest of the package is designed so that **Claude C
 | **Claude Code** (CLI) | ✅ shipped | `claude mcp add robot-md -- robot-md mcp ./ROBOT.md` (robot-md 2.0.1+), or the Claude Code plugin, which starts it for you |
 | **Claude Desktop** (macOS / Windows) | ✅ shipped | One command: `robot-md install-desktop ROBOT.md` merges into `claude_desktop_config.json`. Full MCP — resources + tools + slash commands (`/brief-me`, `/check-safety`, `/explain-capability`, `/manifest-status`). See [`integrations/claude-desktop/`](https://github.com/RobotRegistryFoundation/robot-md/tree/main/integrations/claude-desktop). |
 | **Claude Mobile** (iOS / Android) | ✅ shipped (URL-fetch) | Host `ROBOT.md` + `.well-known/robot-md.json` at any public HTTPS URL, paste into the chat. `robot-md publish-discovery` generates the discovery doc. See [`integrations/claude-mobile/`](https://github.com/RobotRegistryFoundation/robot-md/tree/main/integrations/claude-mobile). |
-| **OpenAI** (Codex CLI, ChatGPT Desktop) | ✅ shipped | Same MCP server — register `robot-md mcp /path/to/ROBOT.md` in the tool's MCP config |
+| **OpenAI** (Codex CLI, ChatGPT Desktop) | ✅ shipped | Same MCP server: register `robot-md mcp /path/to/ROBOT.md` in the tool's MCP config |
 | **Google Gemini CLI** | ✅ shipped | Same MCP server — add to `~/.gemini/settings.json` under `mcpServers` |
-| **Cursor / Zed / Cline / Continue.dev / any MCP-aware harness** | ✅ shipped | Same MCP server — register `robot-md mcp /path/to/ROBOT.md` in the tool's MCP settings (or `npx -y robot-md-mcp /path/to/ROBOT.md` for the read-only server) |
+| **Cursor / Zed / Cline / Continue.dev / any MCP-aware harness** | ✅ shipped | Same MCP server: register `robot-md mcp /path/to/ROBOT.md` in the tool's MCP settings (or `npx -y robot-md-mcp /path/to/ROBOT.md` for the read-only server) |
 
 **ROBOT.md is planner-agnostic by design.** MCP is an [open standard](https://modelcontextprotocol.io). The file you write is the file every provider reads. No per-vendor rewrites, no parallel manifests.
 
-For Claude Code specifically, the [`robot-md` plugin](https://github.com/RobotRegistryFoundation/claude-code-plugins) is the easiest install — it bundles the skills and starts the CLI's MCP server. Use the `claude mcp add` one-liner (or your harness's equivalent) above if you want to pin a specific path or run outside Claude Code.
+For Claude Code specifically, the [`robot-md` plugin](https://github.com/RobotRegistryFoundation/claude-code-plugins) is the easiest install. It bundles the skills and starts the CLI's MCP server. Use the `claude mcp add` one-liner (or your harness's equivalent) above if you want to pin a specific path or run outside Claude Code.
 
 ## The broader ecosystem
 
