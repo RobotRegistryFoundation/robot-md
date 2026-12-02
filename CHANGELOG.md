@@ -7,6 +7,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Signed HiTL approvals (RCAN AUTHORIZE, §16.4).** `robot-md approver init
+  --principal <name>` makes a person's approver key (ML-DSA-65 + Ed25519, mode
+  0600, never overwritten without `--force`) and prints the
+  `safety.hitl_approvers` entry to add to ROBOT.md before re-signing.
+  `robot-md invoke ... --hold held.json` writes a gated INVOKE instead of
+  sending it; `robot-md authorize held.json --approver-key <key>` shows the
+  command and, only on a yes, signs an AUTHORIZE naming exactly it;
+  `robot-md invoke ... --envelope held.json --authorization <file>` sends it,
+  re-stamped. Needs robot-md-gateway with signed HiTL approvals
+  (robot-md-gateway#48, #49).
+
 ## [2.3.0] - 2026-12-02
 
 Needs robot-md-gateway 0.5.0a13 (now the floor). **Re-sign every signed
