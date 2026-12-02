@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "robot-md"
-version = "2.2.1"
+version = "2.3.0"
 description = "ROBOT.md — a single self-describing file so Claude can safely operate your robot."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -38,7 +38,8 @@ dependencies = [
     # 0.5.0a11: the first PyPI release with robot-md-gateway#35 (stops get
     # through, heartbeat watchdog) and #37 (systemd watchdog, READY=1), which
     # install-gateway's unit (Type=notify) needs.
-    "robot-md-gateway>=0.5.0a11",
+    # 0.5.0a13: verifies the v2 manifest footer sign-manifest writes (#45).
+    "robot-md-gateway>=0.5.0a13",
     "websockets>=12",
     "watchdog>=3.0",
     "tomli>=2.0;python_version<'3.11'",
