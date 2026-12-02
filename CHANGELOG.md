@@ -7,6 +7,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **`robot-md sign-manifest`** writes the `ROBOT-MD-SIG` provenance footer
+  robot-md-gateway requires before it actuates, signed with an operator key
+  (`--operator-key <pem> --kid <kid>`). The footer is v2: its signature covers
+  `robot-md/manifest-signature/v2\n` plus the body, so an INVOKE envelope
+  signature from the same key can't pass as a manifest signature. Needs the
+  robot-md-gateway release with the v2 verifier. Writes atomically.
+- **`robot-md invoke --operator-key/--kid/--actuator`** signs the envelope with
+  an operator key, names the actuator for multi-actuator gateways, and builds
+  `ruri` from the manifest when `metadata.ruri` is absent.
+
+### Changed
+
+- `invoke`'s requests go through the same opener as `gateway_client` (no
+  proxies, no redirects), so the bearer goes only to the configured gateway.
+
 ### Fixed
 
 - **OAK-D perception works with depthai 2.x again.** The `feetech_depthai`
