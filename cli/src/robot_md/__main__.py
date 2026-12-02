@@ -2049,15 +2049,21 @@ def sign_manifest(
     """Sign a ROBOT.md with an operator key, writing the ROBOT-MD-SIG provenance footer.
 
     robot-md-gateway only actuates against a manifest carrying this footer (it
-    verifies the signature against RRF /v2/keys/<kid>). Re-running replaces any
-    existing footer; the signature covers the manifest body, so re-sign after
-    editing the manifest.
+    verifies the signature against RRF /v2/keys/<kid>). The footer is v2: the
+    signature covers a fixed "robot-md/manifest-signature/v2" prefix plus the
+    manifest body, so an envelope signature from the same key can't stand in for
+    it. Gateways older than the release that verifies v2 footers don't accept it.
+    Re-running replaces any existing footer, older ones included; re-sign after
+    editing the manifest. There is no self-sign mode: the signing key is an
+    operator key the robot's keystore does not hold.
 
     \b
       robot-md sign-manifest ROBOT.md \\
           --operator-key ~/.opencastor-ops-keys/bob-operator.priv.pem \\
           --kid bob-operator-2026
     """
+    import os
+
     from robot_md.invoke import load_operator_ed25519
     from robot_md.manifest_sig import signed_manifest_text, verify_manifest_text
 
@@ -2082,7 +2088,16 @@ def sign_manifest(
         raise typer.Exit(code=FILE_ERROR)
 
     dest = out or manifest
-    dest.write_text(signed)
+    # Write beside the destination and rename over it, so a crash never leaves
+    # a half-written manifest the gateway would refuse (or a reader would misparse).
+    tmp = dest.with_name(f".{dest.name}.sign-tmp")
+    try:
+        tmp.write_text(signed)
+        os.replace(tmp, dest)
+    except OSError as e:
+        tmp.unlink(missing_ok=True)
+        err_console.print(f"[red]✗[/red] cannot write {dest}: {e}")
+        raise typer.Exit(code=FILE_ERROR) from None
     out_console.print(f"[green]✓[/green] signed {dest} (kid={kid})")
 
 

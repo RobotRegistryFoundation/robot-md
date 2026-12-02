@@ -26,6 +26,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 from rcan.audit_bundle import canonical_json
 
+from robot_md.gateway_client import _opener
 from robot_md.signing import SigningKeypair
 
 #: Stop tools: the tools an actuator declares in `stop_capabilities`, which a
@@ -162,10 +163,11 @@ def sign_envelope(
 ) -> dict[str, Any]:
     """Sign an envelope with the Ed25519 half of a robot `SigningKeypair`.
 
-    Thin wrapper over `sign_envelope_with_ed25519`. NOTE: the advertised `kid`
-    must resolve at RRF `/v2/keys/<kid>`. A robot's own `pq_kid` generally does
-    NOT (the gateway resolves *operator* kids), so production dispatch signs with
-    an operator key — see `load_operator_ed25519` / `--operator-key`.
+    Thin wrapper over `sign_envelope_with_ed25519`. The advertised `kid` must
+    resolve at RRF `/v2/keys/<kid>`. `robot-md register` binds the robot's own
+    `pq_kid` as an `operator-envelope` authority, so it resolves once registered;
+    a separate operator key (`load_operator_ed25519` / `--operator-key`) keeps
+    envelope signing off the robot's keystore.
     """
     sec = ed25519.Ed25519PrivateKey.from_private_bytes(keypair.ed25519_sec)
     return sign_envelope_with_ed25519(envelope, sec, kid=kid)
@@ -180,8 +182,7 @@ def load_operator_ed25519(pem_path: Path) -> ed25519.Ed25519PrivateKey:
     key = serialization.load_pem_private_key(pem_path.read_bytes(), password=None)
     if not isinstance(key, ed25519.Ed25519PrivateKey):
         raise ValueError(
-            f"{pem_path}: operator key must be an Ed25519 private key "
-            f"(got {type(key).__name__})"
+            f"{pem_path}: operator key must be an Ed25519 private key (got {type(key).__name__})"
         )
     return key
 
@@ -233,7 +234,7 @@ def invoke_envelope(
         },
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _opener().open(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         body_text = e.read().decode("utf-8", errors="replace")
@@ -254,7 +255,7 @@ def fetch_last_audit_entry(
         headers={"Authorization": f"Bearer {bearer}"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _opener().open(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         body_text = e.read().decode("utf-8", errors="replace")

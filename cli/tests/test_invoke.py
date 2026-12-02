@@ -465,7 +465,10 @@ def _write_operator_pem(path, priv=None):
 
 def test_build_envelope_includes_actuator_name_when_set():
     env = build_envelope(
-        ruri="rcan://x/s", tool_name="t", tool_args={}, manifest_path="/p",
+        ruri="rcan://x/s",
+        tool_name="t",
+        tool_args={},
+        manifest_path="/p",
         actuator_name="so-arm101",
     )
     assert env["actuator_name"] == "so-arm101"
@@ -483,7 +486,10 @@ def test_sign_envelope_with_ed25519_verifies():
 
     priv = ed25519.Ed25519PrivateKey.generate()
     env = build_envelope(
-        ruri="rcan://x/s", tool_name="read_state", tool_args={}, manifest_path="/p",
+        ruri="rcan://x/s",
+        tool_name="read_state",
+        tool_args={},
+        manifest_path="/p",
         actuator_name="so-arm101",
     )
     signed = sign_envelope_with_ed25519(env, priv, kid="bob-operator-2026")
@@ -497,10 +503,7 @@ def test_load_operator_ed25519_roundtrips(tmp_path):
 
     priv = _write_operator_pem(tmp_path / "op.pem")
     loaded = load_operator_ed25519(tmp_path / "op.pem")
-    assert (
-        loaded.public_key().public_bytes_raw()
-        == priv.public_key().public_bytes_raw()
-    )
+    assert loaded.public_key().public_bytes_raw() == priv.public_key().public_bytes_raw()
 
 
 def test_load_operator_ed25519_rejects_non_ed25519(tmp_path):
@@ -549,14 +552,22 @@ def test_invoke_command_operator_key_signs_with_operator_and_autofills_ruri(tmp_
         res = runner.invoke(
             app,
             [
-                "invoke", str(manifest),
-                "--tool", "read_state",
-                "--scope", "READ",
-                "--actuator", "so-arm101",
-                "--operator-key", str(tmp_path / "operator.pem"),
-                "--kid", "bob-operator-2026",
-                "--gateway", f"http://127.0.0.1:{port}",
-                "--bearer-from-bearers", str(bearers),
+                "invoke",
+                str(manifest),
+                "--tool",
+                "read_state",
+                "--scope",
+                "READ",
+                "--actuator",
+                "so-arm101",
+                "--operator-key",
+                str(tmp_path / "operator.pem"),
+                "--kid",
+                "bob-operator-2026",
+                "--gateway",
+                f"http://127.0.0.1:{port}",
+                "--bearer-from-bearers",
+                str(bearers),
             ],
         )
         assert res.exit_code == 0, res.output
@@ -571,9 +582,7 @@ def test_invoke_command_operator_key_signs_with_operator_and_autofills_ruri(tmp_
         # advertised kid is the operator kid, and the sig verifies against the operator key
         assert env["envelope_signature"]["kid"] == "bob-operator-2026"
         pre = canonical_json(env, exclude="envelope_signature")
-        op_priv.public_key().verify(
-            base64.b64decode(env["envelope_signature"]["sig"]), pre
-        )
+        op_priv.public_key().verify(base64.b64decode(env["envelope_signature"]["sig"]), pre)
     finally:
         httpd.shutdown()
 
@@ -589,11 +598,16 @@ def test_invoke_command_operator_key_requires_kid(tmp_path, monkeypatch):
     res = runner.invoke(
         app,
         [
-            "invoke", str(manifest),
-            "--tool", "read_state",
-            "--operator-key", str(tmp_path / "op.pem"),
-            "--bearer", "tok",
-            "--gateway", "http://127.0.0.1:1",
+            "invoke",
+            str(manifest),
+            "--tool",
+            "read_state",
+            "--operator-key",
+            str(tmp_path / "op.pem"),
+            "--bearer",
+            "tok",
+            "--gateway",
+            "http://127.0.0.1:1",
         ],
     )
     assert res.exit_code != 0
