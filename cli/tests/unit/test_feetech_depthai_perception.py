@@ -18,6 +18,7 @@ def _install_fakes(monkeypatch):
     import numpy as np
 
     fake_dai = MagicMock()
+    fake_dai.__version__ = "3.0.0"
 
     # Calibration readout: return an intrinsic matrix
     fake_cal = MagicMock()
@@ -142,3 +143,74 @@ def test_open_without_depthai_raises_clean_error(monkeypatch, fixtures_dir):
     p = Perception.from_spec(_spec(fixtures_dir))
     with pytest.raises(RuntimeError, match="depthai"):
         p.open()
+
+
+def _install_v2_fakes(monkeypatch, *, fail_queue=False):
+    """Stand-in for depthai 2.x: Device(pipeline) owns the streams and the calibration."""
+    import numpy as np
+
+    fake_dai = MagicMock()
+    fake_dai.__version__ = "2.30.0.0"
+    fake_cal = MagicMock()
+    fake_cal.getCameraIntrinsics.return_value = [
+        [860.0, 0.0, 640.0],
+        [0.0, 860.0, 360.0],
+        [0.0, 0.0, 1.0],
+    ]
+    rgb_msg = MagicMock()
+    rgb_msg.getCvFrame.return_value = np.zeros((720, 1280, 3), dtype=np.uint8)
+    depth_msg = MagicMock()
+    depth_msg.getFrame.return_value = np.full((720, 1280), 400, dtype=np.uint16)
+    queues = {"rgb": MagicMock(), "depth": MagicMock()}
+    queues["rgb"].get.return_value = rgb_msg
+    queues["depth"].get.return_value = depth_msg
+
+    device = MagicMock()
+    device.readCalibration.return_value = fake_cal
+    if fail_queue:
+        device.getOutputQueue.side_effect = RuntimeError("stream not found")
+    else:
+        device.getOutputQueue.side_effect = lambda name, **_: queues[name]
+    fake_dai.Device.return_value = device
+    monkeypatch.setitem(sys.modules, "depthai", fake_dai)
+    return fake_dai, device
+
+
+def test_v2_open_uses_device_pipeline_and_reads_intrinsics(monkeypatch, fixtures_dir):
+    fake_dai, device = _install_v2_fakes(monkeypatch)
+    from robot_md.backends.feetech_depthai.perception import Perception
+
+    p = Perception.from_spec(_spec(fixtures_dir))
+    p.open()
+    fake_dai.Device.assert_called_once_with(fake_dai.Pipeline.return_value)
+    device.__enter__.assert_called_once()
+    assert p.K[0, 0] == 860.0
+    rgb, depth, _K = p.grab_frame()
+    assert rgb.shape == (720, 1280, 3) and depth.shape == (720, 1280)
+    p.close()
+    device.__exit__.assert_called_once()
+    assert p._rgb_q is None and p.K is None
+
+
+def test_v2_open_failure_releases_device(monkeypatch, fixtures_dir):
+    _, device = _install_v2_fakes(monkeypatch, fail_queue=True)
+    from robot_md.backends.feetech_depthai.perception import Perception
+
+    p = Perception.from_spec(_spec(fixtures_dir))
+    with pytest.raises(RuntimeError, match="stream not found"):
+        p.open()
+    device.__exit__.assert_called_once()
+    assert p._pipe is None and p._rgb_q is None
+
+
+@pytest.mark.parametrize(
+    ("version", "major"),
+    [("2.30.0.0", 2), ("3.1.0", 3), ("not-a-version", 3), (None, 3)],
+)
+def test_depthai_major(version, major):
+    from types import SimpleNamespace
+
+    from robot_md.backends.feetech_depthai.perception import _depthai_major
+
+    mod = SimpleNamespace() if version is None else SimpleNamespace(__version__=version)
+    assert _depthai_major(mod) == major

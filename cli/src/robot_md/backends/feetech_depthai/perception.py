@@ -1,6 +1,8 @@
 """OAK-D perception pipeline + 3D back-projection.
 
-Ports the depthai usage from `examples/tier0/05_scene_snapshot.py`.
+Ports the depthai usage from `examples/tier0/05_scene_snapshot.py`. Works with
+depthai 2.x and 3.x: the extras allow either, and the two APIs build the
+pipeline differently.
 """
 
 from __future__ import annotations
@@ -54,6 +56,13 @@ class Perception:
         except Exception as e:
             raise RuntimeError(f"depthai (or numpy) not available: {e}") from e
 
+        if _depthai_major(dai) < 3:
+            self._open_v2(dai, np)
+        else:
+            self._open_v3(dai, np)
+
+    def _open_v3(self, dai: Any, np: Any) -> None:
+        """depthai 3.x: Camera nodes, host-side output queues, Pipeline owns the device."""
         # Read calibration (exclusive device access) first.
         with dai.Device() as cal_dev:
             mat = cal_dev.readCalibration().getCameraIntrinsics(
@@ -87,6 +96,52 @@ class Perception:
             self._pipe = pipe
         except Exception:
             pipe.__exit__(None, None, None)
+            raise
+
+    def _open_v2(self, dai: Any, np: Any) -> None:
+        """depthai 2.x: ColorCamera + MonoCamera pair, StereoDepth, XLinkOut, Device(pipeline).
+
+        Depth is aligned to the RGB socket and resized to the RGB resolution, so
+        depth[v, u] indexes the same point as rgb[v, u] and shares K, as in the v3 path.
+        """
+        pipeline = dai.Pipeline()
+
+        cam_rgb = pipeline.create(dai.node.ColorCamera)
+        cam_rgb.setBoardSocket(dai.CameraBoardSocket.CAM_A)
+        cam_rgb.setPreviewSize(self._rgb_w, self._rgb_h)
+        cam_rgb.setInterleaved(False)
+        xout_rgb = pipeline.create(dai.node.XLinkOut)
+        xout_rgb.setStreamName("rgb")
+        cam_rgb.preview.link(xout_rgb.input)
+
+        mono_l = pipeline.create(dai.node.MonoCamera)
+        mono_l.setBoardSocket(dai.CameraBoardSocket.CAM_B)
+        mono_r = pipeline.create(dai.node.MonoCamera)
+        mono_r.setBoardSocket(dai.CameraBoardSocket.CAM_C)
+
+        stereo = pipeline.create(dai.node.StereoDepth)
+        stereo.setDepthAlign(dai.CameraBoardSocket.CAM_A)
+        stereo.setOutputSize(self._rgb_w, self._rgb_h)
+        mono_l.out.link(stereo.left)
+        mono_r.out.link(stereo.right)
+        xout_depth = pipeline.create(dai.node.XLinkOut)
+        xout_depth.setStreamName("depth")
+        stereo.depth.link(xout_depth.input)
+
+        device = dai.Device(pipeline)
+        device.__enter__()
+        try:
+            self._rgb_q = device.getOutputQueue("rgb", maxSize=4, blocking=False)
+            self._depth_q = device.getOutputQueue("depth", maxSize=4, blocking=False)
+            calib = device.readCalibration()
+            mat = calib.getCameraIntrinsics(dai.CameraBoardSocket.CAM_A, self._rgb_w, self._rgb_h)
+            self.K = np.array(mat, dtype=np.float64)
+            self._pipe = device
+        except Exception:
+            # Release the exclusive device handle so the next open() can claim it.
+            device.__exit__(None, None, None)
+            self._rgb_q = None
+            self._depth_q = None
             raise
 
     def close(self) -> None:
@@ -274,3 +329,11 @@ def _pixel_to_3d(u: int, v: int, depth_mm: float, K: Any) -> tuple[float, float,
     x = (u - cx) * z / fx
     y = (v - cy) * z / fy
     return (x, y, z)
+
+
+def _depthai_major(dai: Any) -> int:
+    """Major version of the imported depthai; 3 when it can't be read (the current API)."""
+    try:
+        return int(str(dai.__version__).split(".")[0])
+    except (AttributeError, ValueError):
+        return 3

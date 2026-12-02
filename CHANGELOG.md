@@ -7,6 +7,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **OAK-D perception works with depthai 2.x again.** The `feetech_depthai`
+  backend built its pipeline with the depthai 3 API only, while the
+  `feetech-depthai` and `hardware` extras allow depthai 2.24+, so every 2.x
+  rig failed to open the camera. It now picks the pipeline by the installed
+  depthai's major version. From robot-md PR #98's depthai-v2 port, kept
+  alongside the 3.x path instead of replacing it.
+
 ## [2.2.1] - 2026-11-30
 
 ### Fixed
