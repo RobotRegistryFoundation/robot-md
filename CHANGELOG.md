@@ -7,6 +7,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-02
+
+Needs robot-md-gateway 0.5.0a13 (now the floor). **Re-sign every signed
+ROBOT.md with `robot-md sign-manifest` before upgrading a robot's gateway**:
+0.5.0a13 refuses the old footer.
+
 ### Added
 
 - **`robot-md sign-manifest`** writes the `ROBOT-MD-SIG` provenance footer
