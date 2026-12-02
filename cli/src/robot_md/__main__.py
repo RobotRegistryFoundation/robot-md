@@ -1846,7 +1846,8 @@ def install_gateway_cmd(
 @app.command()
 def invoke(
     manifest: Path = typer.Argument(..., help="Path to ROBOT.md being actuated against."),
-    tool: str = typer.Option(..., "--tool", help="Tool name to invoke (e.g. 'home_pose')."),
+    tool: str | None = typer.Option(
+        None, "--tool", help="Tool name to invoke (e.g. 'home_pose'). Not with --envelope."),
     args: str = typer.Option(
         "{}",
         "--args",
@@ -1903,6 +1904,24 @@ def invoke(
         "--print-bundle-entry",
         help="After a successful invoke, GET /v1/audit/last and print the entry.",
     ),
+    hold: Path | None = typer.Option(
+        None,
+        "--hold",
+        help="Write the INVOKE to this file instead of sending it, for a person to "
+        "approve with `robot-md authorize` (HiTL-gated tools). Needs no bearer.",
+    ),
+    held_envelope: Path | None = typer.Option(
+        None,
+        "--envelope",
+        help="Send this held INVOKE (from --hold) instead of building one; it is "
+        "re-stamped with the current time. Use with --authorization.",
+    ),
+    authorization: Path | None = typer.Option(
+        None,
+        "--authorization",
+        help="A signed RCAN AUTHORIZE from `robot-md authorize`, attached to the "
+        "INVOKE as its HiTL approval.",
+    ),
 ) -> None:
     """Send a real signed RCAN INVOKE envelope to a robot-md-gateway.
 
@@ -1927,15 +1946,25 @@ def invoke(
         fetch_last_audit_entry,
         invoke_envelope,
         load_bearer_for_tier,
+        load_held_envelope,
         load_operator_ed25519,
+        restamp,
         sign_envelope,
         sign_envelope_with_ed25519,
+        write_held_envelope,
     )
     from robot_md.parser import parse_file
     from robot_md.ruri import construct_ruri
     from robot_md.signing import load_keypair
 
-    if bearer is None and bearer_from_bearers is None:
+    if (tool is None) == (held_envelope is None):
+        err_console.print("[red]✗[/red] pass exactly one of --tool or --envelope")
+        raise typer.Exit(code=FILE_ERROR)
+    if hold is not None and (held_envelope is not None or authorization is not None):
+        err_console.print("[red]✗[/red] --hold writes a new INVOKE; it does not take "
+                          "--envelope or --authorization")
+        raise typer.Exit(code=FILE_ERROR)
+    if hold is None and bearer is None and bearer_from_bearers is None:
         err_console.print(
             "[red]✗[/red] must pass either --bearer <token> or --bearer-from-bearers <yaml>"
         )
@@ -1959,25 +1988,59 @@ def invoke(
         )
         raise typer.Exit(code=FILE_ERROR) from None
 
-    try:
-        tool_args = _json.loads(args)
-    except _json.JSONDecodeError as e:
-        err_console.print(f"[red]✗[/red] --args must be valid JSON: {e}")
-        raise typer.Exit(code=FILE_ERROR) from None
-    if not isinstance(tool_args, dict):
-        err_console.print(
-            f"[red]✗[/red] --args must be a JSON object, got {type(tool_args).__name__}"
-        )
-        raise typer.Exit(code=FILE_ERROR)
+    if held_envelope is not None:
+        try:
+            envelope = load_held_envelope(held_envelope)
+        except (OSError, ValueError) as e:
+            err_console.print(f"[red]✗[/red] {e}")
+            raise typer.Exit(code=FILE_ERROR) from None
+        if envelope.get("ruri") != ruri:
+            err_console.print(
+                f"[red]✗[/red] {held_envelope} is for {envelope.get('ruri')}, "
+                f"but {manifest} is {ruri}"
+            )
+            raise typer.Exit(code=FILE_ERROR)
+        envelope = restamp(envelope)
+    else:
+        try:
+            tool_args = _json.loads(args)
+        except _json.JSONDecodeError as e:
+            err_console.print(f"[red]✗[/red] --args must be valid JSON: {e}")
+            raise typer.Exit(code=FILE_ERROR) from None
+        if not isinstance(tool_args, dict):
+            err_console.print(
+                f"[red]✗[/red] --args must be a JSON object, got {type(tool_args).__name__}"
+            )
+            raise typer.Exit(code=FILE_ERROR)
 
-    envelope = build_envelope(
-        ruri=ruri,
-        tool_name=tool,
-        tool_args=tool_args,
-        manifest_path=str(manifest.resolve()),
-        scope=scope,
-        actuator_name=actuator,
-    )
+        envelope = build_envelope(
+            ruri=ruri,
+            tool_name=tool,
+            tool_args=tool_args,
+            manifest_path=str(manifest.resolve()),
+            scope=scope,
+            actuator_name=actuator,
+        )
+
+    if hold is not None:
+        from robot_md.approval import describe, thought_id
+
+        write_held_envelope(hold, envelope)
+        typer.echo(f"held, not sent: {hold}")
+        typer.echo(describe(envelope))
+        typer.echo(f"thought_id {thought_id(envelope)}")
+        out_console.print(
+            f"\nNext: robot-md authorize {hold} --approver-key <key>, then\n"
+            f"      robot-md invoke {manifest} --envelope {hold} --authorization <file> ..."
+        )
+        return
+
+    if authorization is not None:
+        try:
+            envelope["authorization"] = _json.loads(authorization.read_text())
+        except (OSError, _json.JSONDecodeError) as e:
+            err_console.print(f"[red]✗[/red] --authorization: {e}")
+            raise typer.Exit(code=FILE_ERROR) from None
 
     if sign:
         if operator_key is not None:
@@ -2031,6 +2094,95 @@ def invoke(
             out_console.print(_json.dumps(entry, indent=2))
         except RuntimeError as e:
             err_console.print(f"[yellow]![/yellow] could not fetch audit entry: {e}")
+
+
+approver_app = typer.Typer(
+    help="HiTL approver keys: who may approve a gated motion (RCAN AUTHORIZE, §16.4).",
+    no_args_is_help=True,
+)
+app.add_typer(approver_app, name="approver")
+
+
+@approver_app.command("init")
+def approver_init(
+    principal: str = typer.Option(..., "--principal", help="Who this key belongs to "
+                                  "(a person, e.g. 'craig'). Goes in every approval."),
+    out: Path | None = typer.Option(None, "--out", help="Key file (default "
+                                    "~/.robot-md/approvers/<principal>.approver.json)."),
+    force: bool = typer.Option(False, "--force", help="Replace an existing key file."),
+) -> None:
+    """Make a person's approver key, and print the ROBOT.md entry that pins it.
+
+    The key stays on that person's machine (mode 0600). Add the printed entry
+    under the manifest's `safety:` block, then re-sign the manifest with
+    `robot-md sign-manifest`: the gateway trusts only approvers listed in the
+    signed manifest.
+    """
+    from robot_md.approval import init_approver, manifest_entry_yaml
+
+    try:
+        path, kp = init_approver(principal, out, force=force)
+    except (FileExistsError, ValueError) as e:
+        err_console.print(f"[red]✗[/red] {e}")
+        raise typer.Exit(code=FILE_ERROR) from None
+    err_console.print(f"[green]✓[/green] approver key written: {path} (keep it private)")
+    err_console.print("Add this to ROBOT.md under `safety:`, then run `robot-md sign-manifest`:")
+    typer.echo(manifest_entry_yaml(principal.strip(), kp), nl=False)  # raw: rich wraps
+
+
+@approver_app.command("show")
+def approver_show(
+    key: Path = typer.Argument(..., help="An approver key file."),
+) -> None:
+    """Print the ROBOT.md entry for an existing approver key."""
+    from robot_md.approval import load_approver, manifest_entry_yaml
+
+    try:
+        principal, kp = load_approver(key)
+    except (OSError, ValueError, KeyError) as e:
+        err_console.print(f"[red]✗[/red] {e}")
+        raise typer.Exit(code=FILE_ERROR) from None
+    typer.echo(manifest_entry_yaml(principal, kp), nl=False)
+
+
+@app.command("authorize")
+def authorize(
+    held: Path = typer.Argument(..., help="A held INVOKE from `robot-md invoke --hold`."),
+    approver_key: Path = typer.Option(..., "--approver-key",
+                                      help="Your key from `robot-md approver init`."),
+    out: Path | None = typer.Option(None, "--out", help="Where to write the AUTHORIZE "
+                                    "(default: <held>.authorize.json)."),
+    reject: bool = typer.Option(False, "--reject", help="Sign a REJECT instead."),
+    yes: bool = typer.Option(False, "--yes", help="Do not ask; you have read the command."),
+) -> None:
+    """Approve one held INVOKE: show it, ask, and sign an RCAN AUTHORIZE for it.
+
+    The AUTHORIZE names exactly this command (msg_id, robot, scope, tool and
+    args); robot-md-gateway refuses it for any other. Send both with
+    `robot-md invoke <ROBOT.md> --envelope <held> --authorization <file>`
+    within the gateway's approval window (5 minutes by default).
+    """
+    from robot_md.approval import build_authorize, describe, load_approver
+    from robot_md.invoke import load_held_envelope
+
+    try:
+        envelope = load_held_envelope(held)
+        principal, kp = load_approver(approver_key)
+    except (OSError, ValueError, KeyError) as e:
+        err_console.print(f"[red]✗[/red] {e}")
+        raise typer.Exit(code=FILE_ERROR) from None
+    verb = "REJECT" if reject else "APPROVE"
+    err_console.print(f"{principal}, you are asked to {verb} this command:\n")
+    err_console.print(describe(envelope), markup=False)
+    if not yes and not typer.confirm(f"\n{verb} it?", default=False):
+        err_console.print("Nothing signed.")
+        raise typer.Exit(code=1)
+    message = build_authorize(envelope, principal, kp, approve=not reject)
+    dest = out or held.with_name(held.name + ".authorize.json")
+    import json as _json
+
+    dest.write_text(_json.dumps(message, indent=2) + "\n")
+    err_console.print(f"[green]✓[/green] {verb} signed by {principal}: {dest}")
 
 
 @app.command("sign-manifest")

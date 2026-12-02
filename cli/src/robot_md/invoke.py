@@ -132,6 +132,35 @@ def build_envelope(
     return envelope
 
 
+#: Members a held INVOKE may not carry: it is signed when it is sent.
+_UNSIGNED_ONLY = ("envelope_signature", "authorization")
+
+
+def write_held_envelope(path: Path, envelope: dict[str, Any]) -> None:
+    """Write an unsent, unsigned INVOKE for a person to approve."""
+    held = {k: v for k, v in envelope.items() if k not in _UNSIGNED_ONLY}
+    Path(path).write_text(json.dumps(held, indent=2, sort_keys=True) + "\n")
+
+
+def load_held_envelope(path: Path) -> dict[str, Any]:
+    data = json.loads(Path(path).read_text())
+    if not isinstance(data, dict):
+        raise ValueError(f"{path} is not an INVOKE object")
+    for key in ("msg_id", "ruri", "scope", "tool_name", "manifest_path"):
+        if not isinstance(data.get(key), str) or not data[key]:
+            raise ValueError(f"{path} is not a held INVOKE (no {key})")
+    for key in _UNSIGNED_ONLY:
+        data.pop(key, None)
+    return data
+
+
+def restamp(envelope: dict[str, Any]) -> dict[str, Any]:
+    """A held INVOKE with the current time. An approval binds msg_id, ruri,
+    scope, tool_name and tool_args, not the time, so a person can take a minute
+    to approve without the gateway's freshness check refusing the send."""
+    return {**envelope, "timestamp_ms": int(time.time() * 1000)}
+
+
 def sign_envelope_with_ed25519(
     envelope: dict[str, Any],
     private_key: ed25519.Ed25519PrivateKey,
