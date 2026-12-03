@@ -83,7 +83,8 @@ def robot(tmp_path, monkeypatch):
         "  hitl_approvers:\n" + entry + "---\n# bench\n")
     pub = _operator_pem(tmp_path / "op.pem")
     res = runner.invoke(app, ["sign-manifest", str(manifest), "--operator-key",
-                              str(tmp_path / "op.pem"), "--kid", "op-1"])
+                              str(tmp_path / "op.pem"), "--kid", "op-1",
+                              "--classical"])
     assert res.exit_code == 0, res.output
 
     class _Resolver:

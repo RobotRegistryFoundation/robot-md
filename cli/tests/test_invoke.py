@@ -162,8 +162,10 @@ def test_sign_envelope_signature_verifies_with_ed25519_pub():
         manifest_path="/tmp/ROBOT.md",
     )
     signed = sign_envelope(env, kp, kid="op-2026-key-1")
+    assert signed["envelope_signature"]["alg"] == "pqc-hybrid-v1"
     pub = Ed25519PublicKey.from_public_bytes(kp.ed25519_pub)
-    sig = base64.b64decode(signed["envelope_signature"]["sig"])
+    ed_half = signed["envelope_signature"]["sig"].split(".")[1]
+    sig = base64.urlsafe_b64decode(ed_half + "=" * (-len(ed_half) % 4))
     pre = canonical_json(signed, exclude="envelope_signature")
     pub.verify(sig, pre)  # raises InvalidSignature on mismatch
 

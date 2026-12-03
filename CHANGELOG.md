@@ -7,6 +7,26 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Signatures are pqc-hybrid-v1 (ML-DSA-65, FIPS 204, and Ed25519 over the
+  same bytes; both must verify).** Needs a robot-md-gateway release that
+  verifies them (raise the floor when that ships).
+  - `robot-md sign-manifest` writes a **v=3** footer,
+    `<!-- ROBOT-MD-SIG v=3 kid=.. pq_kid=.. sig=pqc-hybrid-v1.<ed25519>.<ml-dsa> -->`,
+    same prefix and body as v=2. `--operator-key` takes a hybrid key file
+    (`robot-md-gateway keygen`, or a keystore-shaped file). An Ed25519 PEM is
+    refused unless `--classical` asks for a v=2 footer.
+  - `robot-md invoke` signs INVOKE envelopes `alg: pqc-hybrid-v1` with the
+    robot keystore or a hybrid `--operator-key`. An Ed25519 PEM
+    `--operator-key` still signs classical-only, with a warning: a gateway
+    refuses it when the kid's key on record has an ML-DSA-65 half.
+  - New keys (keystore, approver, rotate, publisher) are minted from a 32-byte
+    FIPS 204 seed (pyca `cryptography`) and the key file stores `ml_dsa.seed`,
+    plus the derived expanded `ml_dsa.sec` so released tools still read it.
+    Files with only `seed` (rcan 3.10, gateway keygen) or only `sec` (older
+    keys) both load and sign.
+
 ## [2.4.0] - 2026-12-02
 
 ### Added

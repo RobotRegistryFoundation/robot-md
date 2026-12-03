@@ -9,7 +9,8 @@ Layout:
   ~/.robot-md/publisher-keys/<user>/
     ed25519.bin      # 32-byte Ed25519 private (raw)
     ed25519.pub      # 32-byte Ed25519 public (raw)
-    ml-dsa.bin       # ML-DSA-65 private (4032 bytes raw)
+    ml-dsa.bin       # ML-DSA-65 private (4032 bytes raw, expanded)
+    ml-dsa.seed      # ML-DSA-65 FIPS 204 seed (32 bytes; keys minted since pq-hybrid)
     ml-dsa.pub       # ML-DSA-65 public (1952 bytes raw)
     metadata.json    # {"pq_kid": "publisher-<user>"}
 
@@ -30,7 +31,7 @@ from cryptography.hazmat.primitives.serialization import (
     PrivateFormat,
     PublicFormat,
 )
-from rcan import MlDsaKeyPair, generate_ml_dsa_keypair
+from rcan import MlDsaKeyPair
 
 
 @dataclass(frozen=True)
@@ -99,11 +100,20 @@ def load_or_mint_publisher_key(user: str) -> KeyPair:
 
     d.mkdir(parents=True, exist_ok=True)
     ed_sec, ed_p = _generate_ed25519_raw()
-    ml_dsa_kp = generate_ml_dsa_keypair()
+    # From a 32-byte seed (pyca), with the expanded key derived for rcan's
+    # dilithium-py signer. rcan's own generator may return a seed-only key.
+    import os
+
+    from robot_md.signing import ml_dsa_keypair_from_seed
+
+    seed = os.urandom(32)
+    ml_dsa_kp = ml_dsa_keypair_from_seed(seed)
     pq_p = ml_dsa_kp.public_key_bytes
     pq_sec = ml_dsa_kp._secret_key
-    assert pq_sec is not None, "generate_ml_dsa_keypair must return a private half"
+    if pq_sec is None:
+        raise RuntimeError("deriving the ML-DSA-65 expanded key needs dilithium-py")
 
+    (d / "ml-dsa.seed").write_bytes(seed)
     ed_priv.write_bytes(ed_sec)
     ed_pub.write_bytes(ed_p)
     pq_priv.write_bytes(pq_sec)
