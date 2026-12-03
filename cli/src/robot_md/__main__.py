@@ -1890,8 +1890,9 @@ def invoke(
     operator_key: Path | None = typer.Option(
         None,
         "--operator-key",
-        help="Sign with this Ed25519 operator private-key PEM instead of the robot "
-        "keystore. The gateway resolves --kid at RRF /v2/keys, so use --kid too.",
+        help="Sign with this operator key instead of the robot keystore: a hybrid "
+        "key file (pqc-hybrid-v1, ML-DSA-65 and Ed25519) or an Ed25519 PEM (classical "
+        "signature only). The gateway resolves --kid at RRF /v2/keys, so use --kid too.",
     ),
     actuator: str | None = typer.Option(
         None,
@@ -1947,7 +1948,7 @@ def invoke(
         invoke_envelope,
         load_bearer_for_tier,
         load_held_envelope,
-        load_operator_ed25519,
+        load_operator_key,
         restamp,
         sign_envelope,
         sign_envelope_with_ed25519,
@@ -1955,7 +1956,7 @@ def invoke(
     )
     from robot_md.parser import parse_file
     from robot_md.ruri import construct_ruri
-    from robot_md.signing import load_keypair
+    from robot_md.signing import SigningKeypair, load_keypair
 
     if (tool is None) == (held_envelope is None):
         err_console.print("[red]✗[/red] pass exactly one of --tool or --envelope")
@@ -2051,11 +2052,18 @@ def invoke(
                 )
                 raise typer.Exit(code=FILE_ERROR)
             try:
-                op_priv = load_operator_ed25519(operator_key)
-            except (ValueError, OSError) as e:
+                op_key = load_operator_key(operator_key)
+            except (ValueError, OSError, KeyError) as e:
                 err_console.print(f"[red]✗[/red] {e}")
                 raise typer.Exit(code=FILE_ERROR) from None
-            envelope = sign_envelope_with_ed25519(envelope, op_priv, kid=kid)
+            if isinstance(op_key, SigningKeypair):
+                envelope = sign_envelope(envelope, op_key, kid=kid)
+            else:
+                err_console.print(
+                    "[yellow]![/yellow] Ed25519 PEM operator key: classical signature only. "
+                    "A gateway refuses it if the kid's key on record has an ML-DSA-65 half."
+                )
+                envelope = sign_envelope_with_ed25519(envelope, op_key, kid=kid)
         else:
             if not rrn:
                 err_console.print(
@@ -2189,7 +2197,10 @@ def authorize(
 def sign_manifest(
     manifest: Path = typer.Argument(..., help="Path to the ROBOT.md to sign."),
     operator_key: Path = typer.Option(
-        ..., "--operator-key", help="Ed25519 operator private-key PEM to sign with."
+        ..., "--operator-key",
+        help="Operator key to sign with: a hybrid key file (ML-DSA-65 + Ed25519; "
+        "robot-md-gateway keygen, or a robot-md keystore file). An Ed25519 PEM "
+        "needs --classical.",
     ),
     kid: str = typer.Option(
         ..., "--kid", help="Operator kid to advertise (must resolve at RRF /v2/keys/<kid>)."
@@ -2197,33 +2208,61 @@ def sign_manifest(
     out: Path | None = typer.Option(
         None, "--out", help="Write the signed manifest here instead of in place."
     ),
+    classical: bool = typer.Option(
+        False, "--classical",
+        help="Write a v=2 footer (Ed25519 only, classical signature only) with an "
+        "Ed25519 PEM key. Only for a signer with no ML-DSA-65 key on record: a "
+        "gateway refuses v=2 from a signer that has one, and every v=2 under "
+        "--require-pq.",
+    ),
 ) -> None:
     """Sign a ROBOT.md with an operator key, writing the ROBOT-MD-SIG provenance footer.
 
     robot-md-gateway only actuates against a manifest carrying this footer (it
-    verifies the signature against RRF /v2/keys/<kid>). The footer is v2: the
-    signature covers a fixed "robot-md/manifest-signature/v2" prefix plus the
-    manifest body, so an envelope signature from the same key can't stand in for
-    it. Gateways older than the release that verifies v2 footers don't accept it.
-    Re-running replaces any existing footer, older ones included; re-sign after
-    editing the manifest. There is no self-sign mode: the signing key is an
-    operator key the robot's keystore does not hold.
+    verifies the signature against RRF /v2/keys/<kid>). The footer is v=3,
+    pqc-hybrid-v1: Ed25519 and ML-DSA-65 (FIPS 204) both sign a fixed
+    "robot-md/manifest-signature/v2" prefix plus the manifest body, and the
+    gateway requires both to verify. Gateways older than the release that
+    verifies v=3 footers don't accept it. Re-running replaces any existing
+    footer, older ones included; re-sign after editing the manifest. There is no
+    self-sign mode: the signing key is an operator key the robot's keystore does
+    not hold.
 
     \b
       robot-md sign-manifest ROBOT.md \\
-          --operator-key ~/.opencastor-ops-keys/bob-operator.priv.pem \\
-          --kid bob-operator-2026
+          --operator-key ~/.opencastor-ops-keys/bob-manifest.key.json \\
+          --kid bob-manifest-2026
     """
     import os
 
-    from robot_md.invoke import load_operator_ed25519
+    from robot_md.invoke import load_operator_key
     from robot_md.manifest_sig import signed_manifest_text, verify_manifest_text
+    from robot_md.signing import SigningKeypair
 
     try:
-        priv = load_operator_ed25519(operator_key)
-    except (ValueError, OSError) as e:
+        key = load_operator_key(operator_key)
+    except (ValueError, OSError, KeyError) as e:
         err_console.print(f"[red]✗[/red] {e}")
         raise typer.Exit(code=FILE_ERROR) from None
+    if isinstance(key, SigningKeypair):
+        if classical:
+            err_console.print("[red]✗[/red] --classical takes an Ed25519 PEM key; this key "
+                              "file is hybrid, so it signs v=3")
+            raise typer.Exit(code=FILE_ERROR)
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        pub = Ed25519PrivateKey.from_private_bytes(key.ed25519_sec).public_key()
+        ml_dsa_pub = key.ml_dsa.public_key_bytes
+    else:
+        if not classical:
+            err_console.print(
+                f"[red]✗[/red] {operator_key} is an Ed25519 PEM key, which can only write a "
+                "classical v=2 footer. Use a hybrid key file (robot-md-gateway keygen "
+                "--out <file>, then register both public keys at RRF), or pass --classical."
+            )
+            raise typer.Exit(code=FILE_ERROR)
+        pub = key.public_key()
+        ml_dsa_pub = None
 
     try:
         text = manifest.read_text()
@@ -2231,8 +2270,8 @@ def sign_manifest(
         err_console.print(f"[red]✗[/red] cannot read {manifest}: {e}")
         raise typer.Exit(code=FILE_ERROR) from None
 
-    signed = signed_manifest_text(text, priv, kid=kid)
-    ok, info = verify_manifest_text(signed, priv.public_key())
+    signed = signed_manifest_text(text, key, kid=kid)
+    ok, info = verify_manifest_text(signed, pub, ml_dsa_pub)
     if not ok:
         err_console.print(
             f"[red]✗[/red] internal error: produced footer failed self-verify ({info})"
@@ -2250,7 +2289,12 @@ def sign_manifest(
         tmp.unlink(missing_ok=True)
         err_console.print(f"[red]✗[/red] cannot write {dest}: {e}")
         raise typer.Exit(code=FILE_ERROR) from None
-    out_console.print(f"[green]✓[/green] signed {dest} (kid={kid})")
+    if ml_dsa_pub is not None:
+        out_console.print(f"[green]✓[/green] signed {dest} (kid={kid}, v=3 pqc-hybrid-v1: "
+                          "ML-DSA-65 and Ed25519)")
+    else:
+        out_console.print(f"[green]✓[/green] signed {dest} (kid={kid}, v=2: classical "
+                          "signature only)")
 
 
 # ---------------------------------------------------------------- actuator

@@ -27,7 +27,7 @@ from cryptography.hazmat.primitives.asymmetric import ed25519
 from rcan.audit_bundle import canonical_json
 
 from robot_md.gateway_client import _opener
-from robot_md.signing import SigningKeypair
+from robot_md.signing import PQC_HYBRID_ALG, SigningKeypair, hybrid_sign, load_key_file
 
 #: Stop tools: the tools an actuator declares in `stop_capabilities`, which a
 #: robot-md-gateway routes as stops. so-arm101-actuator declares `arm.estop`.
@@ -169,10 +169,13 @@ def sign_envelope_with_ed25519(
 ) -> dict[str, Any]:
     """Sign an envelope with a raw Ed25519 private key; return a signed copy.
 
+    CLASSICAL SIGNATURE ONLY. Kept for operator keys that have no ML-DSA-65 half
+    on record. A gateway refuses it when the kid's key on record has an
+    ML-DSA-65 half, or when it requires pqc-hybrid-v1; prefer ``sign_envelope``
+    with a hybrid key.
+
     Signature is over `canonical_json(signed_envelope, exclude="envelope_signature")`
-    matching the gateway's `verify_envelope` pre-image (cert/envelope.py:57).
-    This is the operator-authority signing path: the gateway resolves `kid` to a
-    registered Ed25519 public key via RRF `/v2/keys/<kid>`.
+    matching the gateway's `verify_envelope` pre-image.
 
     Returns: a new dict (input is not mutated) with `envelope_signature` set.
     """
@@ -190,23 +193,40 @@ def sign_envelope(
     *,
     kid: str,
 ) -> dict[str, Any]:
-    """Sign an envelope with the Ed25519 half of a robot `SigningKeypair`.
+    """Sign an envelope pqc-hybrid-v1 with a hybrid key; return a signed copy.
 
-    Thin wrapper over `sign_envelope_with_ed25519`. The advertised `kid` must
-    resolve at RRF `/v2/keys/<kid>`. `robot-md register` binds the robot's own
-    `pq_kid` as an `operator-envelope` authority, so it resolves once registered;
-    a separate operator key (`load_operator_ed25519` / `--operator-key`) keeps
+    ``envelope_signature`` is ``{kid, alg: "pqc-hybrid-v1", pq_kid,
+    sig: "pqc-hybrid-v1.<ed25519 b64url>.<ml-dsa-65 b64url>"}``: Ed25519 and
+    ML-DSA-65 over the same canonical bytes as before, and the gateway requires
+    both to verify. The advertised `kid` must resolve at RRF `/v2/keys/<kid>`
+    (with both public keys). `robot-md register` binds the robot's own `pq_kid`
+    as an `operator-envelope` authority, so it resolves once registered; a
+    separate operator key file (`load_operator_key` / `--operator-key`) keeps
     envelope signing off the robot's keystore.
     """
-    sec = ed25519.Ed25519PrivateKey.from_private_bytes(keypair.ed25519_sec)
-    return sign_envelope_with_ed25519(envelope, sec, kid=kid)
+    out = dict(envelope)
+    out.pop("envelope_signature", None)
+    pre = canonical_json(out, exclude="envelope_signature")
+    out["envelope_signature"] = {
+        "kid": kid, "alg": PQC_HYBRID_ALG, "pq_kid": keypair.pq_kid,
+        "sig": hybrid_sign(keypair, pre),
+    }
+    return out
+
+
+def load_operator_key(path: Path) -> SigningKeypair | ed25519.Ed25519PrivateKey:
+    """An operator signing key: a hybrid JSON key file (keystore shape, or
+    `robot-md-gateway keygen` output), or an Ed25519 PEM (classical only)."""
+    raw = Path(path).read_bytes()
+    if raw.lstrip().startswith(b"{"):
+        return load_key_file(Path(path))
+    return load_operator_ed25519(Path(path))
 
 
 def load_operator_ed25519(pem_path: Path) -> ed25519.Ed25519PrivateKey:
     """Load an operator Ed25519 private key from a PEM file.
 
-    Operator authorities sign with Ed25519 (the half the gateway resolves from
-    RRF `/v2/keys/<kid>`). Raises ValueError if the PEM is not an Ed25519 key.
+    Raises ValueError if the PEM is not an Ed25519 key.
     """
     key = serialization.load_pem_private_key(pem_path.read_bytes(), password=None)
     if not isinstance(key, ed25519.Ed25519PrivateKey):

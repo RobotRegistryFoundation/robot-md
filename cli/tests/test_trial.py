@@ -600,12 +600,14 @@ def _set_envelope_env(
 class _FakeKeypair:
     """Stand-in SigningKeypair-shaped object for trial._gateway_invoke tests.
 
-    Only needs pq_kid + ed25519_sec because sign_envelope reads exactly those.
-    The 32-byte secret is deterministic so msg_id is the only per-call entropy.
+    Only needs pq_kid, ed25519_sec and ml_dsa_seed because sign_envelope
+    (pqc-hybrid-v1) reads exactly those. The secrets are deterministic so msg_id
+    is the only per-call entropy.
     """
 
     pq_kid = "kid:test:fake-99"
     ed25519_sec = bytes(range(32))
+    ml_dsa_seed = bytes(range(32, 64))
 
 
 def _stub_signing(monkeypatch, trial_mod):

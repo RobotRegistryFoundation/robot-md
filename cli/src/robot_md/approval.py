@@ -32,9 +32,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from rcan.crypto import MlDsaKeyPair
-
-from robot_md.signing import SigningKeypair, generate_keypair, kid_from_pub
+from robot_md.signing import (
+    SigningKeypair,
+    generate_keypair,
+    keypair_from_json,
+    ml_dsa_json,
+)
 
 APPROVER_DIR = Path.home() / ".robot-md" / "approvers"
 
@@ -67,10 +70,7 @@ def save_approver(path: Path, principal_id: str, kp: SigningKeypair, *,
         "kind": "robot-md-hitl-approver",
         "principal_id": principal_id,
         "pq_kid": kp.pq_kid,
-        "ml_dsa": {
-            "pub": base64.b64encode(kp.ml_dsa.public_key_bytes).decode(),
-            "sec": base64.b64encode(kp.ml_dsa._secret_key).decode(),
-        },
+        "ml_dsa": ml_dsa_json(kp),
         "ed25519": {
             "pub": base64.b64encode(kp.ed25519_pub).decode(),
             "sec": base64.b64encode(kp.ed25519_sec).decode(),
@@ -103,14 +103,7 @@ def load_approver(path: Path) -> tuple[str, SigningKeypair]:
     data = json.loads(Path(path).expanduser().read_text())
     if data.get("kind") != "robot-md-hitl-approver":
         raise ValueError(f"{path} is not a robot-md approver key (run `robot-md approver init`)")
-    ml_pub = base64.b64decode(data["ml_dsa"]["pub"])
-    kp = SigningKeypair(
-        ml_dsa=MlDsaKeyPair(key_id=kid_from_pub(ml_pub), public_key_bytes=ml_pub,
-                            _secret_key=base64.b64decode(data["ml_dsa"]["sec"])),
-        ed25519_pub=base64.b64decode(data["ed25519"]["pub"]),
-        ed25519_sec=base64.b64decode(data["ed25519"]["sec"]),
-        pq_kid=kid_from_pub(ml_pub),
-    )
+    kp = keypair_from_json(data)
     return _check_principal(data["principal_id"]), kp
 
 

@@ -19,7 +19,6 @@ touches hardware.
 
 from __future__ import annotations
 
-import base64
 import inspect
 import json
 import socket
@@ -28,7 +27,6 @@ import time
 from pathlib import Path
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric import ed25519
 from mcp.server.fastmcp.exceptions import ToolError
 from rcan.audit_bundle import canonical_json
 
@@ -427,13 +425,12 @@ def test_the_envelope_is_signed_when_the_robot_has_a_keypair(fixtures_dir, gatew
     body = gateway_env.bodies[0]
     signature = body["envelope_signature"]
     assert signature["kid"] == keypair.pq_kid
-    pre_image = dict(body)
-    pre_image["envelope_signature"] = {"kid": signature["kid"], "sig": ""}
-    public = ed25519.Ed25519PublicKey.from_public_bytes(keypair.ed25519_pub)
-    public.verify(
-        base64.b64decode(signature["sig"]),
-        canonical_json(pre_image, exclude="envelope_signature"),
-    )
+    assert signature["alg"] == "pqc-hybrid-v1" and signature["pq_kid"] == keypair.pq_kid
+    from robot_md.signing import hybrid_verify
+
+    assert hybrid_verify(signature["sig"], canonical_json(body, exclude="envelope_signature"),
+                         ed25519_pub=keypair.ed25519_pub,
+                         ml_dsa_pub=keypair.ml_dsa.public_key_bytes)
 
 
 def test_the_gateway_pin_and_bearers_file_from_install_gateway_are_used(
