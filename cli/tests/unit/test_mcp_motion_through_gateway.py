@@ -428,9 +428,12 @@ def test_the_envelope_is_signed_when_the_robot_has_a_keypair(fixtures_dir, gatew
     assert signature["alg"] == "pqc-hybrid-v1" and signature["pq_kid"] == keypair.pq_kid
     from robot_md.signing import hybrid_verify
 
-    assert hybrid_verify(signature["sig"], canonical_json(body, exclude="envelope_signature"),
-                         ed25519_pub=keypair.ed25519_pub,
-                         ml_dsa_pub=keypair.ml_dsa.public_key_bytes)
+    assert hybrid_verify(
+        signature["sig"],
+        canonical_json(body, exclude="envelope_signature"),
+        ed25519_pub=keypair.ed25519_pub,
+        ml_dsa_pub=keypair.ml_dsa.public_key_bytes,
+    )
 
 
 def test_the_gateway_pin_and_bearers_file_from_install_gateway_are_used(

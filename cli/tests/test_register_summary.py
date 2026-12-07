@@ -13,7 +13,9 @@ def test_robot_page_is_the_human_page_on_the_same_registry():
 
 
 def test_summary_names_the_private_key_to_back_up():
-    out = registered_summary("RRN-000000000016", "https://robotregistryfoundation.org/v2/robots/register")
+    out = registered_summary(
+        "RRN-000000000016", "https://robotregistryfoundation.org/v2/robots/register"
+    )
     assert "RRN-000000000016.signing.json" in out
     assert "Back it up" in out
     assert "/r/RRN-000000000016" in out

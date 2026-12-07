@@ -36,10 +36,18 @@ def _ed_pub(kp):
 
 def _key_file(tmp_path: Path, kp, name="op.key.json") -> Path:
     path = tmp_path / name
-    path.write_text(json.dumps({
-        "pq_kid": kp.pq_kid, "ml_dsa": ml_dsa_json(kp),
-        "ed25519": {"pub": base64.b64encode(kp.ed25519_pub).decode(),
-                    "sec": base64.b64encode(kp.ed25519_sec).decode()}}))
+    path.write_text(
+        json.dumps(
+            {
+                "pq_kid": kp.pq_kid,
+                "ml_dsa": ml_dsa_json(kp),
+                "ed25519": {
+                    "pub": base64.b64encode(kp.ed25519_pub).decode(),
+                    "sec": base64.b64encode(kp.ed25519_sec).decode(),
+                },
+            }
+        )
+    )
     return path
 
 
@@ -53,7 +61,7 @@ def test_new_keys_carry_a_seed_and_both_backends_agree():
     assert pyca.public_key().public_bytes_raw() == kp.ml_dsa.public_key_bytes
     from dilithium_py.ml_dsa import ML_DSA_65
 
-    sig = ML_DSA_65.sign(kp.ml_dsa._secret_key, b"m")      # rcan's backend, same key
+    sig = ML_DSA_65.sign(kp.ml_dsa._secret_key, b"m")  # rcan's backend, same key
     MLDSA65PublicKey.from_public_bytes(kp.ml_dsa.public_key_bytes).verify(sig, b"m")
 
 
@@ -76,9 +84,10 @@ def test_seed_only_key_file_loads_and_signs(tmp_path):
     (tmp_path / "seed.json").write_text(json.dumps(data))
     loaded = load_key_file(tmp_path / "seed.json")
     value = hybrid_sign(loaded, b"x")
-    assert hybrid_verify(value, b"x", ed25519_pub=kp.ed25519_pub,
-                         ml_dsa_pub=kp.ml_dsa.public_key_bytes)
-    assert loaded.ml_dsa._secret_key is not None   # rcan sign_body still works
+    assert hybrid_verify(
+        value, b"x", ed25519_pub=kp.ed25519_pub, ml_dsa_pub=kp.ml_dsa.public_key_bytes
+    )
+    assert loaded.ml_dsa._secret_key is not None  # rcan sign_body still works
 
 
 def test_legacy_expanded_only_key_file_loads_and_signs(tmp_path):
@@ -86,15 +95,17 @@ def test_legacy_expanded_only_key_file_loads_and_signs(tmp_path):
 
     pk, sk = ML_DSA_65.keygen()
     ed = Ed25519PrivateKey.generate()
-    data = {"pq_kid": signing.kid_from_pub(pk),
-            "ml_dsa": {"pub": base64.b64encode(pk).decode(),
-                       "sec": base64.b64encode(sk).decode()},
-            "ed25519": {"pub": base64.b64encode(ed.public_key().public_bytes_raw()).decode(),
-                        "sec": base64.b64encode(ed.private_bytes_raw()).decode()}}
+    data = {
+        "pq_kid": signing.kid_from_pub(pk),
+        "ml_dsa": {"pub": base64.b64encode(pk).decode(), "sec": base64.b64encode(sk).decode()},
+        "ed25519": {
+            "pub": base64.b64encode(ed.public_key().public_bytes_raw()).decode(),
+            "sec": base64.b64encode(ed.private_bytes_raw()).decode(),
+        },
+    }
     kp = keypair_from_json(data)
     assert kp.ml_dsa_seed is None
-    assert hybrid_verify(hybrid_sign(kp, b"x"), b"x", ed25519_pub=kp.ed25519_pub,
-                         ml_dsa_pub=pk)
+    assert hybrid_verify(hybrid_sign(kp, b"x"), b"x", ed25519_pub=kp.ed25519_pub, ml_dsa_pub=pk)
     # And saved back out, it stays expanded-only (no seed is invented).
     assert set(ml_dsa_json(kp)) == {"pub", "sec"}
 
@@ -128,7 +139,8 @@ def test_publisher_key_mints_with_a_seed(tmp_path, monkeypatch):
     kp = load_or_mint_publisher_key("octo")
     seed = (publisher_key_dir("octo") / "ml-dsa.seed").read_bytes()
     assert MLDSA65PrivateKey.from_seed_bytes(seed).public_key().public_bytes_raw() == (
-        kp.pq_signing_pub)
+        kp.pq_signing_pub
+    )
 
 
 # ---------------------------------------------------------------- v=3 footer
@@ -150,8 +162,9 @@ def test_v3_footer_round_trip_and_format():
 def test_v3_tampered_body_or_ml_dsa_half_fails():
     kp = generate_keypair()
     signed = signed_manifest_text(BODY, kp, kid=KID)
-    assert not verify_manifest_text(signed.replace("some body", "same body"), _ed_pub(kp),
-                                    kp.ml_dsa.public_key_bytes)[0]
+    assert not verify_manifest_text(
+        signed.replace("some body", "same body"), _ed_pub(kp), kp.ml_dsa.public_key_bytes
+    )[0]
     m = _SIG_RE.search(signed)
     prefix, ed, ml = m.group("sig").split(".")
     flipped = ml[:-2] + ("A" if ml[-2] != "A" else "B") + ml[-1]
@@ -185,8 +198,12 @@ def test_keystore_signed_invoke_is_hybrid():
     from robot_md.invoke import build_envelope, sign_envelope
 
     kp = generate_keypair()
-    env = build_envelope(ruri="rcan://RRN-000000000011/arm", tool_name="arm.home",
-                         tool_args={}, manifest_path="/x/ROBOT.md")
+    env = build_envelope(
+        ruri="rcan://RRN-000000000011/arm",
+        tool_name="arm.home",
+        tool_args={},
+        manifest_path="/x/ROBOT.md",
+    )
     signed = sign_envelope(env, kp, kid=kp.pq_kid)
     sig = signed["envelope_signature"]
     assert sig["alg"] == "pqc-hybrid-v1" and sig["pq_kid"] == kp.pq_kid
@@ -204,8 +221,9 @@ class _RRF:
 
     def __init__(self, kid, ed_pub, ml_dsa_pub):
         self.kid = kid
-        self.pem = ed_pub.public_bytes(serialization.Encoding.PEM,
-                                       serialization.PublicFormat.SubjectPublicKeyInfo)
+        self.pem = ed_pub.public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+        )
         self.pq = ml_dsa_pub
 
     def resolve_public_key_pem(self, kid):
@@ -227,8 +245,9 @@ def test_cli_signed_manifest_verifies_in_the_gateway(tmp_path):
     signer = gateway_pq.generate_key_file(key)
     manifest = tmp_path / "ROBOT.md"
     manifest.write_text(BODY)
-    result = CliRunner().invoke(app, ["sign-manifest", str(manifest),
-                                      "--operator-key", str(key), "--kid", KID])
+    result = CliRunner().invoke(
+        app, ["sign-manifest", str(manifest), "--operator-key", str(key), "--kid", KID]
+    )
     assert result.exit_code == 0, result.output
     assert "v=3" in result.output
     rrf = _RRF(KID, signer.ed25519.public_key(), signer.ml_dsa_public)
@@ -249,25 +268,49 @@ def test_cli_keystore_file_signs_v3_and_pem_needs_classical(tmp_path):
 
     from robot_md.__main__ import app
 
-    kp = generate_keypair()                       # a robot-md keystore-shaped file
+    kp = generate_keypair()  # a robot-md keystore-shaped file
     key = _key_file(tmp_path, kp)
     manifest = tmp_path / "ROBOT.md"
     manifest.write_text(BODY)
-    assert CliRunner().invoke(app, ["sign-manifest", str(manifest), "--operator-key",
-                                    str(key), "--kid", KID]).exit_code == 0
+    assert (
+        CliRunner()
+        .invoke(app, ["sign-manifest", str(manifest), "--operator-key", str(key), "--kid", KID])
+        .exit_code
+        == 0
+    )
     rrf = _RRF(KID, _ed_pub(kp), kp.ml_dsa.public_key_bytes)
     assert verify_manifest(manifest, resolver=rrf).profile == "pqc-hybrid-v1"
 
     priv = Ed25519PrivateKey.generate()
     pem = tmp_path / "op.pem"
-    pem.write_bytes(priv.private_bytes(serialization.Encoding.PEM,
-                                       serialization.PrivateFormat.PKCS8,
-                                       serialization.NoEncryption()))
-    refused = CliRunner().invoke(app, ["sign-manifest", str(manifest), "--operator-key",
-                                       str(pem), "--kid", KID])
+    pem.write_bytes(
+        priv.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    refused = CliRunner().invoke(
+        app, ["sign-manifest", str(manifest), "--operator-key", str(pem), "--kid", KID]
+    )
     assert refused.exit_code != 0 and "--classical" in refused.output
-    assert CliRunner().invoke(app, ["sign-manifest", str(manifest), "--operator-key",
-                                    str(pem), "--kid", KID, "--classical"]).exit_code == 0
+    assert (
+        CliRunner()
+        .invoke(
+            app,
+            [
+                "sign-manifest",
+                str(manifest),
+                "--operator-key",
+                str(pem),
+                "--kid",
+                KID,
+                "--classical",
+            ],
+        )
+        .exit_code
+        == 0
+    )
     classical_rrf = _RRF(KID, priv.public_key(), None)
     verdict = verify_manifest(manifest, resolver=classical_rrf)
     assert verdict.accepted and verdict.classical_only
@@ -280,8 +323,12 @@ def test_hybrid_invoke_verifies_in_the_gateway_and_stripped_does_not():
     from robot_md.invoke import build_envelope, sign_envelope
 
     kp = generate_keypair()
-    env = build_envelope(ruri="rcan://RRN-000000000011/arm", tool_name="arm.home",
-                         tool_args={"speed": 0.2}, manifest_path="/x/ROBOT.md")
+    env = build_envelope(
+        ruri="rcan://RRN-000000000011/arm",
+        tool_name="arm.home",
+        tool_args={"speed": 0.2},
+        manifest_path="/x/ROBOT.md",
+    )
     env["msg_id"] = str(uuid.uuid4())
     signed = sign_envelope(env, kp, kid=kp.pq_kid)
     rrf = _RRF(kp.pq_kid, _ed_pub(kp), kp.ml_dsa.public_key_bytes)
@@ -290,5 +337,6 @@ def test_hybrid_invoke_verifies_in_the_gateway_and_stripped_does_not():
     ed = signed["envelope_signature"]["sig"].split(".")[1]
     signed["envelope_signature"] = {
         "kid": kp.pq_kid,
-        "sig": base64.b64encode(base64.urlsafe_b64decode(ed + "==")).decode()}
+        "sig": base64.b64encode(base64.urlsafe_b64decode(ed + "==")).decode(),
+    }
     assert not verify_envelope(signed, resolver=rrf).accepted

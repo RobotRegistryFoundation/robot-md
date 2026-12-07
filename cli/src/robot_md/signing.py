@@ -84,8 +84,11 @@ def ml_dsa_keypair_from_seed(seed: bytes) -> MlDsaKeyPair:
     derived = _expanded_from_seed(seed)
     if derived is not None and derived[0] != pub:
         raise ValueError("ML-DSA-65 seed expansion disagrees between backends")
-    return MlDsaKeyPair(key_id=kid_from_pub(pub), public_key_bytes=pub,
-                        _secret_key=derived[1] if derived is not None else None)
+    return MlDsaKeyPair(
+        key_id=kid_from_pub(pub),
+        public_key_bytes=pub,
+        _secret_key=derived[1] if derived is not None else None,
+    )
 
 
 def generate_keypair() -> SigningKeypair:
@@ -129,11 +132,17 @@ def keypair_from_json(data: dict[str, Any], *, check_pq_kid: bool = False) -> Si
         if ml_kp.public_key_bytes != ml_pub:
             raise ValueError("ml_dsa.pub does not match ml_dsa.seed")
         if ml_kp._secret_key is None and ml.get("sec"):
-            ml_kp = MlDsaKeyPair(key_id=ml_kp.key_id, public_key_bytes=ml_pub,
-                                 _secret_key=base64.b64decode(ml["sec"]))
+            ml_kp = MlDsaKeyPair(
+                key_id=ml_kp.key_id,
+                public_key_bytes=ml_pub,
+                _secret_key=base64.b64decode(ml["sec"]),
+            )
     else:
-        ml_kp = MlDsaKeyPair(key_id=kid_from_pub(ml_pub), public_key_bytes=ml_pub,
-                             _secret_key=base64.b64decode(ml["sec"]))
+        ml_kp = MlDsaKeyPair(
+            key_id=kid_from_pub(ml_pub),
+            public_key_bytes=ml_pub,
+            _secret_key=base64.b64decode(ml["sec"]),
+        )
     pq_kid = kid_from_pub(ml_pub)
     declared = data.get("pq_kid")
     if check_pq_kid and declared and declared != pq_kid:
@@ -175,8 +184,7 @@ def hybrid_sign(kp: SigningKeypair, message: bytes) -> str:
     return f"{PQC_HYBRID_ALG}.{_b64url(ed)}.{_b64url(ml_dsa_sign(kp, message))}"
 
 
-def hybrid_verify(value: str, message: bytes, *, ed25519_pub: bytes,
-                  ml_dsa_pub: bytes) -> bool:
+def hybrid_verify(value: str, message: bytes, *, ed25519_pub: bytes, ml_dsa_pub: bytes) -> bool:
     """Both halves of a pqc-hybrid-v1 value must verify. False on any failure."""
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PublicKey
@@ -186,7 +194,8 @@ def hybrid_verify(value: str, message: bytes, *, ed25519_pub: bytes,
         if prefix != PQC_HYBRID_ALG:
             return False
         ed25519.Ed25519PublicKey.from_public_bytes(ed25519_pub).verify(
-            _b64url_decode(ed_part), message)
+            _b64url_decode(ed_part), message
+        )
         MLDSA65PublicKey.from_public_bytes(ml_dsa_pub).verify(_b64url_decode(ml_part), message)
     except (InvalidSignature, ValueError, TypeError, binascii.Error):
         return False
@@ -202,9 +211,17 @@ def load_key_file(path: Path) -> SigningKeypair:
     ed = data["ed25519"]
     if not ed.get("pub"):
         sec = base64.b64decode(ed["sec"])
-        data = {**data, "ed25519": {**ed, "pub": base64.b64encode(
-            ed25519.Ed25519PrivateKey.from_private_bytes(sec).public_key()
-            .public_bytes_raw()).decode()}}
+        data = {
+            **data,
+            "ed25519": {
+                **ed,
+                "pub": base64.b64encode(
+                    ed25519.Ed25519PrivateKey.from_private_bytes(sec)
+                    .public_key()
+                    .public_bytes_raw()
+                ).decode(),
+            },
+        }
     return keypair_from_json(data, check_pq_kid=True)
 
 

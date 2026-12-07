@@ -1847,7 +1847,8 @@ def install_gateway_cmd(
 def invoke(
     manifest: Path = typer.Argument(..., help="Path to ROBOT.md being actuated against."),
     tool: str | None = typer.Option(
-        None, "--tool", help="Tool name to invoke (e.g. 'home_pose'). Not with --envelope."),
+        None, "--tool", help="Tool name to invoke (e.g. 'home_pose'). Not with --envelope."
+    ),
     args: str = typer.Option(
         "{}",
         "--args",
@@ -1962,8 +1963,10 @@ def invoke(
         err_console.print("[red]✗[/red] pass exactly one of --tool or --envelope")
         raise typer.Exit(code=FILE_ERROR)
     if hold is not None and (held_envelope is not None or authorization is not None):
-        err_console.print("[red]✗[/red] --hold writes a new INVOKE; it does not take "
-                          "--envelope or --authorization")
+        err_console.print(
+            "[red]✗[/red] --hold writes a new INVOKE; it does not take "
+            "--envelope or --authorization"
+        )
         raise typer.Exit(code=FILE_ERROR)
     if hold is None and bearer is None and bearer_from_bearers is None:
         err_console.print(
@@ -2113,10 +2116,14 @@ app.add_typer(approver_app, name="approver")
 
 @approver_app.command("init")
 def approver_init(
-    principal: str = typer.Option(..., "--principal", help="Who this key belongs to "
-                                  "(a person, e.g. 'craig'). Goes in every approval."),
-    out: Path | None = typer.Option(None, "--out", help="Key file (default "
-                                    "~/.robot-md/approvers/<principal>.approver.json)."),
+    principal: str = typer.Option(
+        ...,
+        "--principal",
+        help="Who this key belongs to (a person, e.g. 'craig'). Goes in every approval.",
+    ),
+    out: Path | None = typer.Option(
+        None, "--out", help="Key file (default ~/.robot-md/approvers/<principal>.approver.json)."
+    ),
     force: bool = typer.Option(False, "--force", help="Replace an existing key file."),
 ) -> None:
     """Make a person's approver key, and print the ROBOT.md entry that pins it.
@@ -2156,10 +2163,12 @@ def approver_show(
 @app.command("authorize")
 def authorize(
     held: Path = typer.Argument(..., help="A held INVOKE from `robot-md invoke --hold`."),
-    approver_key: Path = typer.Option(..., "--approver-key",
-                                      help="Your key from `robot-md approver init`."),
-    out: Path | None = typer.Option(None, "--out", help="Where to write the AUTHORIZE "
-                                    "(default: <held>.authorize.json)."),
+    approver_key: Path = typer.Option(
+        ..., "--approver-key", help="Your key from `robot-md approver init`."
+    ),
+    out: Path | None = typer.Option(
+        None, "--out", help="Where to write the AUTHORIZE (default: <held>.authorize.json)."
+    ),
     reject: bool = typer.Option(False, "--reject", help="Sign a REJECT instead."),
     yes: bool = typer.Option(False, "--yes", help="Do not ask; you have read the command."),
 ) -> None:
@@ -2197,7 +2206,8 @@ def authorize(
 def sign_manifest(
     manifest: Path = typer.Argument(..., help="Path to the ROBOT.md to sign."),
     operator_key: Path = typer.Option(
-        ..., "--operator-key",
+        ...,
+        "--operator-key",
         help="Operator key to sign with: a hybrid key file (ML-DSA-65 + Ed25519; "
         "robot-md-gateway keygen, or a robot-md keystore file). An Ed25519 PEM "
         "needs --classical.",
@@ -2209,7 +2219,8 @@ def sign_manifest(
         None, "--out", help="Write the signed manifest here instead of in place."
     ),
     classical: bool = typer.Option(
-        False, "--classical",
+        False,
+        "--classical",
         help="Write a v=2 footer (Ed25519 only, classical signature only) with an "
         "Ed25519 PEM key. Only for a signer with no ML-DSA-65 key on record: a "
         "gateway refuses v=2 from a signer that has one, and every v=2 under "
@@ -2246,8 +2257,10 @@ def sign_manifest(
         raise typer.Exit(code=FILE_ERROR) from None
     if isinstance(key, SigningKeypair):
         if classical:
-            err_console.print("[red]✗[/red] --classical takes an Ed25519 PEM key; this key "
-                              "file is hybrid, so it signs v=3")
+            err_console.print(
+                "[red]✗[/red] --classical takes an Ed25519 PEM key; this key "
+                "file is hybrid, so it signs v=3"
+            )
             raise typer.Exit(code=FILE_ERROR)
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -2290,11 +2303,13 @@ def sign_manifest(
         err_console.print(f"[red]✗[/red] cannot write {dest}: {e}")
         raise typer.Exit(code=FILE_ERROR) from None
     if ml_dsa_pub is not None:
-        out_console.print(f"[green]✓[/green] signed {dest} (kid={kid}, v=3 pqc-hybrid-v1: "
-                          "ML-DSA-65 and Ed25519)")
+        out_console.print(
+            f"[green]✓[/green] signed {dest} (kid={kid}, v=3 pqc-hybrid-v1: ML-DSA-65 and Ed25519)"
+        )
     else:
-        out_console.print(f"[green]✓[/green] signed {dest} (kid={kid}, v=2: classical "
-                          "signature only)")
+        out_console.print(
+            f"[green]✓[/green] signed {dest} (kid={kid}, v=2: classical signature only)"
+        )
 
 
 # ---------------------------------------------------------------- actuator

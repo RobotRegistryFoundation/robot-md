@@ -56,8 +56,9 @@ def _check_principal(principal_id: str) -> str:
     return pid
 
 
-def save_approver(path: Path, principal_id: str, kp: SigningKeypair, *,
-                  force: bool = False) -> Path:
+def save_approver(
+    path: Path, principal_id: str, kp: SigningKeypair, *, force: bool = False
+) -> Path:
     """Write the key file, mode 0600 from creation. Refuses to replace an
     existing file unless ``force``: a manifest pins this exact key, and a new
     one would silently stop every approval verifying."""
@@ -91,8 +92,9 @@ def save_approver(path: Path, principal_id: str, kp: SigningKeypair, *,
     return path
 
 
-def init_approver(principal_id: str, path: Path | None = None, *,
-                  force: bool = False) -> tuple[Path, SigningKeypair]:
+def init_approver(
+    principal_id: str, path: Path | None = None, *, force: bool = False
+) -> tuple[Path, SigningKeypair]:
     principal_id = _check_principal(principal_id)
     kp = generate_keypair()
     out = save_approver(path or default_key_path(principal_id), principal_id, kp, force=force)
@@ -118,10 +120,12 @@ def manifest_entry(principal_id: str, kp: SigningKeypair) -> dict[str, str]:
 
 def manifest_entry_yaml(principal_id: str, kp: SigningKeypair) -> str:
     e = manifest_entry(principal_id, kp)
-    return ("safety:\n  hitl_approvers:\n"
-            f"    - principal_id: {e['principal_id']}\n"
-            f"      ed25519_pub: {e['ed25519_pub']}\n"
-            f"      pq_pub_sha256: {e['pq_pub_sha256']}\n")
+    return (
+        "safety:\n  hitl_approvers:\n"
+        f"    - principal_id: {e['principal_id']}\n"
+        f"      ed25519_pub: {e['ed25519_pub']}\n"
+        f"      pq_pub_sha256: {e['pq_pub_sha256']}\n"
+    )
 
 
 def thought_id(envelope: dict[str, Any]) -> str:
@@ -146,8 +150,14 @@ def describe(envelope: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def build_authorize(envelope: dict[str, Any], principal_id: str, kp: SigningKeypair, *,
-                    approve: bool = True, now_ms: int | None = None) -> dict[str, Any]:
+def build_authorize(
+    envelope: dict[str, Any],
+    principal_id: str,
+    kp: SigningKeypair,
+    *,
+    approve: bool = True,
+    now_ms: int | None = None,
+) -> dict[str, Any]:
     """An AUTHORIZE for ``envelope``, signed under RCAN message-signing v1 with
     ``pq_signing_pub`` included (the gateway pins the full key, not pq_kid)."""
     from rcan.message_signing import sign_message_v1
@@ -161,5 +171,10 @@ def build_authorize(envelope: dict[str, Any], principal_id: str, kp: SigningKeyp
         "timestamp_ms": now_ms if now_ms is not None else int(time.time() * 1000),
         "message_id": str(uuid.uuid4()),
     }
-    return sign_message_v1(message, kp.ml_dsa, ed25519_secret=kp.ed25519_sec,
-                           ed25519_public=kp.ed25519_pub, include_public_key=True)
+    return sign_message_v1(
+        message,
+        kp.ml_dsa,
+        ed25519_secret=kp.ed25519_sec,
+        ed25519_public=kp.ed25519_pub,
+        include_public_key=True,
+    )

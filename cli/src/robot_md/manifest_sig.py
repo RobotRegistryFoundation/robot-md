@@ -75,7 +75,10 @@ def strip_footer(text: str) -> str:
 
 
 def signed_manifest_text(
-    text: str, key: SigningKeypair | Ed25519PrivateKey, *, kid: str,
+    text: str,
+    key: SigningKeypair | Ed25519PrivateKey,
+    *,
+    kid: str,
 ) -> str:
     """Return `text` with a fresh footer, replacing any existing one.
 
@@ -95,8 +98,11 @@ def signed_manifest_text(
 
 
 def verify_manifest_text(
-    text: str, pub: Ed25519PublicKey, ml_dsa_pub: bytes | None = None,
-    *, require_pq: bool = False,
+    text: str,
+    pub: Ed25519PublicKey,
+    ml_dsa_pub: bytes | None = None,
+    *,
+    require_pq: bool = False,
 ) -> tuple[bool, str]:
     """Verify a signed manifest's footer against the signer's keys.
 
@@ -121,15 +127,18 @@ def verify_manifest_text(
             return False, "pq_kid does not match the ML-DSA-65 public key"
         if not match.group("sig").startswith(PQC_HYBRID_ALG + "."):
             return False, "v=3 footer is not pqc-hybrid-v1"
-        if not hybrid_verify(match.group("sig"), pre, ed25519_pub=pub.public_bytes_raw(),
-                             ml_dsa_pub=ml_dsa_pub):
+        if not hybrid_verify(
+            match.group("sig"), pre, ed25519_pub=pub.public_bytes_raw(), ml_dsa_pub=ml_dsa_pub
+        ):
             return False, "signature did not verify against the body (both halves required)"
         return True, match.group("kid")
     if version != "2":
         return False, f"unknown ROBOT-MD-SIG footer version v={version}"
     if ml_dsa_pub is not None:
-        return False, ("v=2 (classical signature only) from a signer with an ML-DSA-65 key; "
-                       "refused (no downgrade)")
+        return False, (
+            "v=2 (classical signature only) from a signer with an ML-DSA-65 key; "
+            "refused (no downgrade)"
+        )
     if require_pq:
         return False, "v=2 footer is classical signature only; v=3 required"
     try:

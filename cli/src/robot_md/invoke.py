@@ -208,7 +208,9 @@ def sign_envelope(
     out.pop("envelope_signature", None)
     pre = canonical_json(out, exclude="envelope_signature")
     out["envelope_signature"] = {
-        "kid": kid, "alg": PQC_HYBRID_ALG, "pq_kid": keypair.pq_kid,
+        "kid": kid,
+        "alg": PQC_HYBRID_ALG,
+        "pq_kid": keypair.pq_kid,
         "sig": hybrid_sign(keypair, pre),
     }
     return out
