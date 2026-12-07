@@ -32,9 +32,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from rcan.crypto import MlDsaKeyPair
-
-from robot_md.signing import SigningKeypair, generate_keypair, kid_from_pub
+from robot_md.signing import (
+    SigningKeypair,
+    generate_keypair,
+    keypair_from_json,
+    ml_dsa_json,
+)
 
 APPROVER_DIR = Path.home() / ".robot-md" / "approvers"
 
@@ -53,8 +56,9 @@ def _check_principal(principal_id: str) -> str:
     return pid
 
 
-def save_approver(path: Path, principal_id: str, kp: SigningKeypair, *,
-                  force: bool = False) -> Path:
+def save_approver(
+    path: Path, principal_id: str, kp: SigningKeypair, *, force: bool = False
+) -> Path:
     """Write the key file, mode 0600 from creation. Refuses to replace an
     existing file unless ``force``: a manifest pins this exact key, and a new
     one would silently stop every approval verifying."""
@@ -67,10 +71,7 @@ def save_approver(path: Path, principal_id: str, kp: SigningKeypair, *,
         "kind": "robot-md-hitl-approver",
         "principal_id": principal_id,
         "pq_kid": kp.pq_kid,
-        "ml_dsa": {
-            "pub": base64.b64encode(kp.ml_dsa.public_key_bytes).decode(),
-            "sec": base64.b64encode(kp.ml_dsa._secret_key).decode(),
-        },
+        "ml_dsa": ml_dsa_json(kp),
         "ed25519": {
             "pub": base64.b64encode(kp.ed25519_pub).decode(),
             "sec": base64.b64encode(kp.ed25519_sec).decode(),
@@ -91,8 +92,9 @@ def save_approver(path: Path, principal_id: str, kp: SigningKeypair, *,
     return path
 
 
-def init_approver(principal_id: str, path: Path | None = None, *,
-                  force: bool = False) -> tuple[Path, SigningKeypair]:
+def init_approver(
+    principal_id: str, path: Path | None = None, *, force: bool = False
+) -> tuple[Path, SigningKeypair]:
     principal_id = _check_principal(principal_id)
     kp = generate_keypair()
     out = save_approver(path or default_key_path(principal_id), principal_id, kp, force=force)
@@ -103,14 +105,7 @@ def load_approver(path: Path) -> tuple[str, SigningKeypair]:
     data = json.loads(Path(path).expanduser().read_text())
     if data.get("kind") != "robot-md-hitl-approver":
         raise ValueError(f"{path} is not a robot-md approver key (run `robot-md approver init`)")
-    ml_pub = base64.b64decode(data["ml_dsa"]["pub"])
-    kp = SigningKeypair(
-        ml_dsa=MlDsaKeyPair(key_id=kid_from_pub(ml_pub), public_key_bytes=ml_pub,
-                            _secret_key=base64.b64decode(data["ml_dsa"]["sec"])),
-        ed25519_pub=base64.b64decode(data["ed25519"]["pub"]),
-        ed25519_sec=base64.b64decode(data["ed25519"]["sec"]),
-        pq_kid=kid_from_pub(ml_pub),
-    )
+    kp = keypair_from_json(data)
     return _check_principal(data["principal_id"]), kp
 
 
@@ -125,10 +120,12 @@ def manifest_entry(principal_id: str, kp: SigningKeypair) -> dict[str, str]:
 
 def manifest_entry_yaml(principal_id: str, kp: SigningKeypair) -> str:
     e = manifest_entry(principal_id, kp)
-    return ("safety:\n  hitl_approvers:\n"
-            f"    - principal_id: {e['principal_id']}\n"
-            f"      ed25519_pub: {e['ed25519_pub']}\n"
-            f"      pq_pub_sha256: {e['pq_pub_sha256']}\n")
+    return (
+        "safety:\n  hitl_approvers:\n"
+        f"    - principal_id: {e['principal_id']}\n"
+        f"      ed25519_pub: {e['ed25519_pub']}\n"
+        f"      pq_pub_sha256: {e['pq_pub_sha256']}\n"
+    )
 
 
 def thought_id(envelope: dict[str, Any]) -> str:
@@ -153,8 +150,14 @@ def describe(envelope: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def build_authorize(envelope: dict[str, Any], principal_id: str, kp: SigningKeypair, *,
-                    approve: bool = True, now_ms: int | None = None) -> dict[str, Any]:
+def build_authorize(
+    envelope: dict[str, Any],
+    principal_id: str,
+    kp: SigningKeypair,
+    *,
+    approve: bool = True,
+    now_ms: int | None = None,
+) -> dict[str, Any]:
     """An AUTHORIZE for ``envelope``, signed under RCAN message-signing v1 with
     ``pq_signing_pub`` included (the gateway pins the full key, not pq_kid)."""
     from rcan.message_signing import sign_message_v1
@@ -168,5 +171,10 @@ def build_authorize(envelope: dict[str, Any], principal_id: str, kp: SigningKeyp
         "timestamp_ms": now_ms if now_ms is not None else int(time.time() * 1000),
         "message_id": str(uuid.uuid4()),
     }
-    return sign_message_v1(message, kp.ml_dsa, ed25519_secret=kp.ed25519_sec,
-                           ed25519_public=kp.ed25519_pub, include_public_key=True)
+    return sign_message_v1(
+        message,
+        kp.ml_dsa,
+        ed25519_secret=kp.ed25519_sec,
+        ed25519_public=kp.ed25519_pub,
+        include_public_key=True,
+    )

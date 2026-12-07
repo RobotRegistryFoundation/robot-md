@@ -101,13 +101,12 @@ def _serialize_keypair(rrn: str, kp) -> dict:
     """
     from datetime import datetime, timezone
 
+    from robot_md.signing import ml_dsa_json
+
     return {
         "rrn": rrn,
         "pq_kid": kp.pq_kid,
-        "ml_dsa": {
-            "pub": base64.b64encode(kp.ml_dsa.public_key_bytes).decode(),
-            "sec": base64.b64encode(kp.ml_dsa._secret_key).decode(),
-        },
+        "ml_dsa": ml_dsa_json(kp),
         "ed25519": {
             "pub": base64.b64encode(kp.ed25519_pub).decode(),
             "sec": base64.b64encode(kp.ed25519_sec).decode(),

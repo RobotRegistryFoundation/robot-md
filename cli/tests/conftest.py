@@ -210,6 +210,8 @@ def _no_real_backend_install(monkeypatch):
     from robot_md.init_phases import install_backend
 
     def fake_install(package, *, min_version=""):
-        return install_backend.InstallResult(package=package, ok=True, stdout="stubbed in tests", stderr="")
+        return install_backend.InstallResult(
+            package=package, ok=True, stdout="stubbed in tests", stderr=""
+        )
 
     monkeypatch.setattr(install_backend, "install_one", fake_install)

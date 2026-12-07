@@ -17,7 +17,8 @@ from typer.testing import CliRunner
 from robot_md.__main__ import app
 
 gateway_authorize = pytest.importorskip(
-    "robot_md_gateway.cert.authorize", reason="robot-md-gateway with signed HiTL approvals")
+    "robot_md_gateway.cert.authorize", reason="robot-md-gateway with signed HiTL approvals"
+)
 
 runner = CliRunner()
 
@@ -27,11 +28,16 @@ def _operator_pem(path: Path):
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
     priv = Ed25519PrivateKey.generate()
-    path.write_bytes(priv.private_bytes(serialization.Encoding.PEM,
-                                        serialization.PrivateFormat.PKCS8,
-                                        serialization.NoEncryption()))
-    return priv.public_key().public_bytes(serialization.Encoding.PEM,
-                                          serialization.PublicFormat.SubjectPublicKeyInfo)
+    path.write_bytes(
+        priv.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    return priv.public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+    )
 
 
 def test_approver_init_writes_a_private_key_and_will_not_replace_it(tmp_path):
@@ -47,8 +53,9 @@ def test_approver_init_writes_a_private_key_and_will_not_replace_it(tmp_path):
 
 
 def test_approver_init_refuses_a_path_like_principal(tmp_path):
-    res = runner.invoke(app, ["approver", "init", "--principal", "../x",
-                              "--out", str(tmp_path / "k.json")])
+    res = runner.invoke(
+        app, ["approver", "init", "--principal", "../x", "--out", str(tmp_path / "k.json")]
+    )
     assert res.exit_code != 0
 
 
@@ -80,20 +87,36 @@ def robot(tmp_path, monkeypatch):
         "---\nmetadata:\n  robot_name: bench\n  manufacturer: acme\n  model: arm\n"
         "  rrn: RRN-000000000099\n"
         "safety:\n  hitl_gates:\n    - scope: destructive\n      require_auth: true\n"
-        "  hitl_approvers:\n" + entry + "---\n# bench\n")
+        "  hitl_approvers:\n" + entry + "---\n# bench\n"
+    )
     pub = _operator_pem(tmp_path / "op.pem")
-    res = runner.invoke(app, ["sign-manifest", str(manifest), "--operator-key",
-                              str(tmp_path / "op.pem"), "--kid", "op-1"])
+    res = runner.invoke(
+        app,
+        [
+            "sign-manifest",
+            str(manifest),
+            "--operator-key",
+            str(tmp_path / "op.pem"),
+            "--kid",
+            "op-1",
+            "--classical",
+        ],
+    )
     assert res.exit_code == 0, res.output
 
     class _Resolver:
         def resolve_public_key_pem(self, kid):
             return pub if kid == "op-1" else None
 
-    gw = make_app(resolver=_Resolver(), actuator=NoOpActuator(), actuator_config={},
-                  tool_allowlist=ToolAllowlist(allowed_tools=("arm.home",)),
-                  bearer_tiers={"tok": "actuate"}, hitl_from_manifest=True,
-                  hitl_require_authorize=True)
+    gw = make_app(
+        resolver=_Resolver(),
+        actuator=NoOpActuator(),
+        actuator_config={},
+        tool_allowlist=ToolAllowlist(allowed_tools=("arm.home",)),
+        bearer_tiers={"tok": "actuate"},
+        hitl_from_manifest=True,
+        hitl_require_authorize=True,
+    )
     port = _free_port()
     server = uvicorn.Server(uvicorn.Config(gw, host="127.0.0.1", port=port, log_level="error"))
     thread = threading.Thread(target=server.run, daemon=True)
@@ -102,15 +125,25 @@ def robot(tmp_path, monkeypatch):
         if server.started:
             break
         time.sleep(0.05)
-    yield {"manifest": manifest, "key": key, "url": f"http://127.0.0.1:{port}",
-           "dir": tmp_path}
+    yield {"manifest": manifest, "key": key, "url": f"http://127.0.0.1:{port}", "dir": tmp_path}
     server.should_exit = True
     thread.join(timeout=5)
 
 
 def _invoke(robot, *extra):
-    return runner.invoke(app, ["invoke", str(robot["manifest"]), "--no-sign",
-                               "--gateway", robot["url"], "--bearer", "tok", *extra])
+    return runner.invoke(
+        app,
+        [
+            "invoke",
+            str(robot["manifest"]),
+            "--no-sign",
+            "--gateway",
+            robot["url"],
+            "--bearer",
+            "tok",
+            *extra,
+        ],
+    )
 
 
 def test_a_gated_motion_needs_the_humans_signed_approval(robot):
@@ -119,19 +152,31 @@ def test_a_gated_motion_needs_the_humans_signed_approval(robot):
     assert "hitl_required" in denied.output and "invoke-sha256:" in denied.output
 
     held = robot["dir"] / "held.json"
-    res = runner.invoke(app, ["invoke", str(robot["manifest"]), "--tool", "arm.home",
-                              "--scope", "MANIPULATE", "--args", '{"speed": 0.2}',
-                              "--hold", str(held)])
+    res = runner.invoke(
+        app,
+        [
+            "invoke",
+            str(robot["manifest"]),
+            "--tool",
+            "arm.home",
+            "--scope",
+            "MANIPULATE",
+            "--args",
+            '{"speed": 0.2}',
+            "--hold",
+            str(held),
+        ],
+    )
     assert res.exit_code == 0, res.output
     assert "held, not sent" in res.output and "arm.home" in res.output
 
     # the person reads it and says no: nothing is signed
-    no = runner.invoke(app, ["authorize", str(held), "--approver-key", str(robot["key"])],
-                       input="n\n")
+    no = runner.invoke(
+        app, ["authorize", str(held), "--approver-key", str(robot["key"])], input="n\n"
+    )
     assert no.exit_code != 0 and not (robot["dir"] / "held.json.authorize.json").exists()
 
-    yes = runner.invoke(app, ["authorize", str(held), "--approver-key", str(robot["key"]),
-                              "--yes"])
+    yes = runner.invoke(app, ["authorize", str(held), "--approver-key", str(robot["key"]), "--yes"])
     assert yes.exit_code == 0, yes.output
     auth = robot["dir"] / "held.json.authorize.json"
     message = json.loads(auth.read_text())
@@ -147,29 +192,73 @@ def test_a_gated_motion_needs_the_humans_signed_approval(robot):
 
 def test_an_approval_does_not_cover_a_changed_command(robot):
     held = robot["dir"] / "held.json"
-    runner.invoke(app, ["invoke", str(robot["manifest"]), "--tool", "arm.home",
-                        "--scope", "MANIPULATE", "--hold", str(held)])
+    runner.invoke(
+        app,
+        [
+            "invoke",
+            str(robot["manifest"]),
+            "--tool",
+            "arm.home",
+            "--scope",
+            "MANIPULATE",
+            "--hold",
+            str(held),
+        ],
+    )
     runner.invoke(app, ["authorize", str(held), "--approver-key", str(robot["key"]), "--yes"])
     env = json.loads(held.read_text())
     env["tool_args"] = {"speed": 9}
     held.write_text(json.dumps(env))
-    sent = _invoke(robot, "--envelope", str(held),
-                   "--authorization", str(robot["dir"] / "held.json.authorize.json"))
+    sent = _invoke(
+        robot,
+        "--envelope",
+        str(held),
+        "--authorization",
+        str(robot["dir"] / "held.json.authorize.json"),
+    )
     assert sent.exit_code != 0 and "thought_id" in sent.output
 
 
 def test_a_reject_is_a_deny(robot):
     held = robot["dir"] / "held.json"
-    runner.invoke(app, ["invoke", str(robot["manifest"]), "--tool", "arm.home",
-                        "--scope", "MANIPULATE", "--hold", str(held)])
-    runner.invoke(app, ["authorize", str(held), "--approver-key", str(robot["key"]),
-                        "--reject", "--yes"])
-    sent = _invoke(robot, "--envelope", str(held),
-                   "--authorization", str(robot["dir"] / "held.json.authorize.json"))
+    runner.invoke(
+        app,
+        [
+            "invoke",
+            str(robot["manifest"]),
+            "--tool",
+            "arm.home",
+            "--scope",
+            "MANIPULATE",
+            "--hold",
+            str(held),
+        ],
+    )
+    runner.invoke(
+        app, ["authorize", str(held), "--approver-key", str(robot["key"]), "--reject", "--yes"]
+    )
+    sent = _invoke(
+        robot,
+        "--envelope",
+        str(held),
+        "--authorization",
+        str(robot["dir"] / "held.json.authorize.json"),
+    )
     assert sent.exit_code != 0 and "REJECT" in sent.output
 
 
 def test_hold_and_envelope_flags_are_exclusive(robot):
-    res = runner.invoke(app, ["invoke", str(robot["manifest"]), "--tool", "arm.home",
-                              "--envelope", "x.json", "--bearer", "tok"])
+    res = runner.invoke(
+        app,
+        [
+            "invoke",
+            str(robot["manifest"]),
+            "--tool",
+            "arm.home",
+            "--envelope",
+            "x.json",
+            "--bearer",
+            "tok",
+        ],
+    )
     assert res.exit_code != 0 and "exactly one" in res.output

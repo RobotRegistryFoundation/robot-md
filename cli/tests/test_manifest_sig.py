@@ -132,7 +132,7 @@ def _operator_pem(tmp_path):
     return priv, pem
 
 
-def test_cli_sign_manifest_writes_v2_footer_in_place(tmp_path):
+def test_cli_sign_manifest_classical_writes_v2_footer_in_place(tmp_path):
     from typer.testing import CliRunner
 
     from robot_md.__main__ import app
@@ -141,7 +141,16 @@ def test_cli_sign_manifest_writes_v2_footer_in_place(tmp_path):
     manifest = tmp_path / "ROBOT.md"
     manifest.write_text(BODY)
     result = CliRunner().invoke(
-        app, ["sign-manifest", str(manifest), "--operator-key", str(pem), "--kid", "op-2026"]
+        app,
+        [
+            "sign-manifest",
+            str(manifest),
+            "--operator-key",
+            str(pem),
+            "--kid",
+            "op-2026",
+            "--classical",
+        ],
     )
     assert result.exit_code == 0, result.output
     text = manifest.read_text()
@@ -170,6 +179,7 @@ def test_cli_sign_manifest_out_leaves_source_untouched(tmp_path):
             "op",
             "--out",
             str(out),
+            "--classical",
         ],
     )
     assert result.exit_code == 0, result.output

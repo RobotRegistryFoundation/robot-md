@@ -172,7 +172,12 @@ def test_the_unit_and_the_gateway_it_installs_ship_together():
     from robot_md.install_gateway import GATEWAY_REQUIREMENT, render_systemd_unit
 
     unit = render_systemd_unit()
-    for line in ("Type=notify", "NotifyAccess=main", "WatchdogSec=5s", "StateDirectory=robot-md-gateway"):
+    for line in (
+        "Type=notify",
+        "NotifyAccess=main",
+        "WatchdogSec=5s",
+        "StateDirectory=robot-md-gateway",
+    ):
         assert line in unit.splitlines(), line
     assert GATEWAY_REQUIREMENT == "robot-md-gateway>=0.5.0a11"
 

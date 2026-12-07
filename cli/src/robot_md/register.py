@@ -59,7 +59,11 @@ def load_apikey(rrn: str) -> str | None:
 
 def robot_page_url(rrn: str, endpoint: str) -> str:
     """The human-readable page for `rrn` on the registry that `endpoint` belongs to."""
-    base = endpoint.split("/v2/", 1)[0].rstrip("/") if "/v2/" in endpoint else "https://robotregistryfoundation.org"
+    base = (
+        endpoint.split("/v2/", 1)[0].rstrip("/")
+        if "/v2/" in endpoint
+        else "https://robotregistryfoundation.org"
+    )
     return f"{base}/r/{rrn}"
 
 
