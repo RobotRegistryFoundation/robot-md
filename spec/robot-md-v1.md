@@ -100,6 +100,7 @@ Recognized protocols match `castor.drivers.<name>` in OpenCastor (full list: `sp
 | `payload_kg` | number | if applicable | Max payload |
 | `estop` | map | ✅ | E-stop configuration — see below |
 | `hitl_gates` | array | recommended | Human-in-the-loop gate scopes |
+| `hitl_approvers` | array | if any gate requires a signed approval | Approver keys pinned for RCAN AUTHORIZE, see 3.5.1 |
 
 The `estop` map:
 
@@ -111,6 +112,54 @@ estop:
 ```
 
 At minimum, `software: true` with `response_ms` is required.
+
+#### 3.5.1 `safety.hitl_approvers`
+
+The people whose signed RCAN AUTHORIZE (MessageType 45, rcan-spec §16.4) a gate accepts for a HiTL-gated action. A gate trusts only keys pinned here, in the signed manifest; a key carried inside a message is never trusted on its own. Adding or removing an entry changes the manifest, which must then be re-signed (`robot-md sign-manifest`).
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `principal_id` | string | ✅ | The `principal_id` the approver's AUTHORIZE messages carry |
+| `ed25519_pub` | string | ✅ | Ed25519 public key, 32 bytes, standard base64 |
+| `pq_pub_sha256` | string | ✅ | SHA-256 (hex) of the ML-DSA-65 public key |
+| `purpose` | string | optional | `hitl_approver`: the key signs HiTL approvals and nothing else. An entry without it is read as `hitl_approver` |
+| `key_storage` | string | optional | How the private key is held, as the enrolling device declares it: `software-file` (a `robot-md approver init` key file, mode 0600) or `keychain-biometric-current-set` (an iOS Keychain item only a current Face ID or Touch ID match can load, this device only). A signature does not prove it; it lets a verifier see the declared assurance level |
+| `device_label` | string | optional | A human label for the device that holds the key, so the right entry can be revoked when a device is lost |
+
+Entries written before `purpose`, `key_storage` and `device_label` existed stay valid. `purpose` and `key_storage` are proposed to the Robot Registry Foundation as an RCAN extension (approver key purpose); until it is accepted they are robot-md fields that gates may ignore.
+
+```yaml
+safety:
+  hitl_approvers:
+    - principal_id: kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k
+      ed25519_pub: 11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=
+      pq_pub_sha256: 3f0c...e9a1
+      purpose: hitl_approver
+      key_storage: keychain-biometric-current-set
+      device_label: operator phone
+```
+
+An approver is enrolled from an **enrollment payload** (`schema/v1/hitl-approver-enrollment.schema.json`), usually shown as a QR code by the device that made the key: `schema: rcan-hitl-approver-enrollment/0.1`, `principal_id` (optional; defaults to the RFC 7638 thumbprint of the Ed25519 key), `ed25519_pub`, `pq_pub_sha256` and/or the full `pq_pub`, `fingerprint`, `purpose`, `key_storage` and `device_label`. It holds public keys only and is not signed. The `fingerprint` is SHA-256 (hex) of the 32 raw Ed25519 public key bytes followed by the 32 raw bytes of `pq_pub_sha256`; the device and the cell both show it and the person compares them before the entry is written. `robot-md approver add ROBOT.md --from-qr <payload>` checks the payload, shows the fingerprint, writes the entry and removes the stale signature footer.
+
+#### 3.5.2 `hardware_safety` (map, recommended for robots that move)
+
+Hardwired safety devices of the cell. Software stops (gate holds, app buttons, voice commands) have no safety rating (0 PL/SIL) and are never listed here; none of them replaces a hardwired ISO 13850 emergency stop.
+
+| Field | Type | Description |
+|---|---|---|
+| `physical_estop` | array | Hardwired emergency stop devices. Each has a unique `id` (`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`), and optional `label` and `location` |
+
+A signed E-stop attestation (a person stating that they pressed this stop, saw it stop the robot, and that it is within reach) names the device by its `id`. An attestation is a signed human statement, not machine verification of the stop.
+
+```yaml
+hardware_safety:
+  physical_estop:
+    - id: estop-1
+      label: Red hardwired emergency stop (ISO 13850) that cuts actuator power
+      location: left of the operator position, within reach
+```
+
+`robot-md init` and `robot-md autodetect` scaffold `safety.hitl_approvers: []` and, for a robot that can move, one `physical_estop` entry whose `location` is a TODO.
 
 ## 4. Frontmatter — conditionally required
 

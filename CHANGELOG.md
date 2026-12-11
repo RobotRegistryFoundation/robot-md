@@ -7,6 +7,29 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Approver key purpose and storage.** `safety.hitl_approvers` entries take
+  optional `purpose` (`hitl_approver`), `key_storage` (`software-file`,
+  `keychain-biometric-current-set`, ...) and `device_label`. Entries without
+  them stay valid, and robot-md-gateway reads both shapes. `robot-md approver
+  init` now writes `purpose` and `key_storage: software-file`.
+- **`robot-md approver add ROBOT.md --from-qr <payload>`** enrolls an approver
+  from an enrollment payload (`schema/v1/hitl-approver-enrollment.schema.json`,
+  `rcan-hitl-approver-enrollment/0.1`): public keys, fingerprint, purpose, key
+  storage and device label, as a phone shows it in a QR code. It checks the
+  payload and the fingerprint, shows the fingerprint to compare with the
+  device, writes the entry and removes the signature footer, so the manifest
+  must be re-signed with `robot-md sign-manifest`. It signs nothing.
+  `robot-md approver show <key> --enrollment` prints the payload for a key on
+  this machine (for a backup approver).
+- **`hardware_safety.physical_estop`**: hardwired E-stop devices with stable
+  ids, which a signed E-stop attestation names. `robot-md init` and
+  `robot-md autodetect` scaffold `safety.hitl_approvers: []` and, for a robot
+  that can move, one `estop-1` entry with its location left as a TODO.
+  Repeated E-stop ids fail validation; a principal or key listed twice in
+  `hitl_approvers` is a warning.
+
 ### Changed
 
 - **Signatures are pqc-hybrid-v1 (ML-DSA-65, FIPS 204, and Ed25519 over the

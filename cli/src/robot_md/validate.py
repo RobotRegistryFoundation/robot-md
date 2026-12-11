@@ -80,6 +80,19 @@ def validate(parsed: ParsedRobotMd) -> ValidationResult:
                 f"does not match any drivers[].id"
             )
 
+    # 1b'. hardware_safety.physical_estop ids are unique: a signed E-stop
+    # attestation names the device it was made on by this id.
+    estops = (fm.get("hardware_safety") or {}).get("physical_estop") or []
+    seen_estop: set[str] = set()
+    for idx, stop in enumerate(estops):
+        sid = stop.get("id") if isinstance(stop, dict) else None
+        if sid in seen_estop:
+            errors.append(
+                f"cross-ref: hardware_safety.physical_estop[{idx}].id='{sid}' is repeated"
+            )
+        if sid is not None:
+            seen_estop.add(sid)
+
     if errors:
         if _deprecations is not None:
             fm["_deprecations"] = _deprecations
@@ -87,6 +100,14 @@ def validate(parsed: ParsedRobotMd) -> ValidationResult:
 
     # 1c. Build warnings list for null intrinsics
     warnings: list[str] = []
+
+    # 1c'. A principal or key listed twice in safety.hitl_approvers is
+    # ambiguous (which entry did the AUTHORIZE come from?).
+    approvers = (fm.get("safety") or {}).get("hitl_approvers") or []
+    for field_name in ("principal_id", "ed25519_pub"):
+        values = [a.get(field_name) for a in approvers if isinstance(a, dict)]
+        for dup in sorted({v for v in values if values.count(v) > 1}):
+            warnings.append(f"safety.hitl_approvers lists {field_name} '{dup}' more than once")
     for idx, cam in enumerate(cameras):
         did = cam.get("driver_id")
         primary = cam.get("primary_stream")

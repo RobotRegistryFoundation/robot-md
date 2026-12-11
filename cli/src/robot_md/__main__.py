@@ -2140,24 +2140,162 @@ def approver_init(
     except (FileExistsError, ValueError) as e:
         err_console.print(f"[red]✗[/red] {e}")
         raise typer.Exit(code=FILE_ERROR) from None
+    from robot_md.approval import approver_fingerprint, format_fingerprint, manifest_entry
+
+    fp = approver_fingerprint(
+        kp.ed25519_pub, manifest_entry(principal.strip(), kp)["pq_pub_sha256"]
+    )
     err_console.print(f"[green]✓[/green] approver key written: {path} (keep it private)")
-    err_console.print("Add this to ROBOT.md under `safety:`, then run `robot-md sign-manifest`:")
+    typer.echo(f"fingerprint: {format_fingerprint(fp)}", err=True)  # raw: rich wraps
+    err_console.print(
+        "Add this to ROBOT.md under `safety:` (or on the cell run `robot-md approver add "
+        "--from-qr` with the output of `robot-md approver show --enrollment`), then run "
+        "`robot-md sign-manifest`:"
+    )
     typer.echo(manifest_entry_yaml(principal.strip(), kp), nl=False)  # raw: rich wraps
 
 
 @approver_app.command("show")
 def approver_show(
     key: Path = typer.Argument(..., help="An approver key file."),
+    enrollment: bool = typer.Option(
+        False,
+        "--enrollment",
+        help="Print the enrollment payload (public keys only) for `robot-md approver add "
+        "--from-qr` on the cell, instead of the ROBOT.md entry.",
+    ),
+    device_label: str | None = typer.Option(
+        None, "--device-label", help="With --enrollment: a label for this machine."
+    ),
 ) -> None:
     """Print the ROBOT.md entry for an existing approver key."""
-    from robot_md.approval import load_approver, manifest_entry_yaml
+    from robot_md.approval import (
+        KEY_STORAGE_SOFTWARE_FILE,
+        enrollment_payload,
+        load_approver,
+        manifest_entry_yaml,
+    )
 
     try:
         principal, kp = load_approver(key)
     except (OSError, ValueError, KeyError) as e:
         err_console.print(f"[red]✗[/red] {e}")
         raise typer.Exit(code=FILE_ERROR) from None
+    if enrollment:
+        import json as _json
+        import socket
+
+        label = (device_label or socket.gethostname() or "computer").strip()[:64] or "computer"
+        payload = enrollment_payload(
+            principal, kp, device_label=label, key_storage=KEY_STORAGE_SOFTWARE_FILE
+        )
+        typer.echo(_json.dumps(payload, separators=(",", ":")))
+        return
     typer.echo(manifest_entry_yaml(principal, kp), nl=False)
+
+
+@approver_app.command("add")
+def approver_add(
+    manifest: Path = typer.Argument(..., help="The ROBOT.md to enroll the approver in."),
+    from_qr: str = typer.Option(
+        ...,
+        "--from-qr",
+        help="The approver's enrollment payload: a file holding the decoded QR text "
+        "(JSON, or base64url JSON), or '-' to read it from stdin.",
+    ),
+    replace: bool = typer.Option(
+        False,
+        "--replace",
+        help="Replace the key of an approver already listed under the same principal "
+        "(a lost, wiped or re-enrolled device).",
+    ),
+    yes: bool = typer.Option(
+        False, "--yes", help="Do not ask; you have compared the fingerprint with the device."
+    ),
+    out: Path | None = typer.Option(
+        None, "--out", help="Write the updated manifest here instead of in place."
+    ),
+) -> None:
+    """Enroll a HiTL approver from its enrollment payload (usually a QR code).
+
+    Checks the payload (schema, key sizes, fingerprint), shows the fingerprint
+    to compare with the one on the device, then writes the entry into
+    `safety.hitl_approvers`. The manifest's signature no longer covers the file,
+    so the footer is removed: re-sign it with `robot-md sign-manifest` before a
+    gateway will use it. Nothing is signed here.
+    """
+    import os
+    import sys
+
+    from robot_md.approval import (
+        add_approver_to_manifest_text,
+        decode_enrollment,
+        entry_from_enrollment,
+        format_fingerprint,
+    )
+    from robot_md.parser import ParseError, parse_text
+    from robot_md.validate import validate as _validate
+
+    try:
+        raw = sys.stdin.read() if from_qr == "-" else Path(from_qr).expanduser().read_text()
+        entry, fingerprint = entry_from_enrollment(decode_enrollment(raw))
+        text = manifest.read_text()
+    except (OSError, ValueError) as e:
+        err_console.print(f"[red]✗[/red] {e}")
+        raise typer.Exit(code=FILE_ERROR) from None
+
+    # raw: rich would wrap the fingerprint a person has to compare
+    typer.echo("Approver to enroll:", err=True)
+    typer.echo(f"  principal    {entry['principal_id']}", err=True)
+    typer.echo(f"  device       {entry['device_label']}", err=True)
+    typer.echo(f"  key storage  {entry['key_storage']}", err=True)
+    typer.echo(f"  fingerprint  {format_fingerprint(fingerprint)}", err=True)
+    if not yes and from_qr == "-":
+        # stdin held the payload, so there is no way left to ask.
+        err_console.print(
+            "Nothing written. Compare the fingerprint above with the device, then run "
+            "again with --yes (or pass the payload as a file to be asked)."
+        )
+        raise typer.Exit(code=1)
+    if not yes and not typer.confirm(
+        "\nDoes the device show this same fingerprint?", default=False
+    ):
+        err_console.print("Nothing written.")
+        raise typer.Exit(code=1)
+
+    try:
+        updated = add_approver_to_manifest_text(text, entry, replace=replace)
+        parsed = parse_text(updated)
+    except (ValueError, ParseError) as e:
+        err_console.print(f"[red]✗[/red] {e}")
+        raise typer.Exit(code=FILE_ERROR) from None
+    # Refuse only errors this edit introduces: a manifest written by another
+    # tool may already miss sections robot-md validate expects.
+    try:
+        before = set(_validate(parse_text(text)).errors)
+    except ParseError:
+        before = set()
+    result = _validate(parsed)
+    new_errors = [err for err in result.errors if err not in before]
+    if new_errors:
+        for err in new_errors:
+            err_console.print(f"[red]✗[/red] {err}", markup=False)
+        err_console.print("Nothing written: the updated manifest does not validate.")
+        raise typer.Exit(code=result.code or FILE_ERROR)
+
+    dest = out or manifest
+    tmp = dest.with_name(f".{dest.name}.approver-tmp")
+    try:
+        tmp.write_text(updated)
+        os.replace(tmp, dest)
+    except OSError as e:
+        tmp.unlink(missing_ok=True)
+        err_console.print(f"[red]✗[/red] cannot write {dest}: {e}")
+        raise typer.Exit(code=FILE_ERROR) from None
+    err_console.print(
+        f"[green]✓[/green] {entry['principal_id']} enrolled in {dest}. The manifest is now "
+        "unsigned: re-sign it with `robot-md sign-manifest` before a gateway uses it."
+    )
 
 
 @app.command("authorize")
