@@ -164,20 +164,58 @@ def test_an_entry_missing_a_pinned_key_is_refused():
     assert _errors(_base_fm(hitl_approvers=[e]))
 
 
-def test_physical_estop_ids():
+def test_estop_device_ids():
     fm = _base_fm()
-    fm["hardware_safety"] = {"physical_estop": [{"id": "estop-1", "location": "bench left"}]}
+    fm["safety"]["estop"]["devices"] = [{"id": "estop-1", "location": "bench left"}]
     assert _errors(fm) == []
-    fm["hardware_safety"] = {"physical_estop": [{"label": "no id"}]}
+    fm["safety"]["estop"]["devices"] = [{"label": "no id"}]
     assert _errors(fm)
-    fm["hardware_safety"] = {"physical_estop": [{"id": "has space"}]}
+    fm["safety"]["estop"]["devices"] = [{"id": "has space"}]
     assert _errors(fm)
 
 
-def test_a_repeated_physical_estop_id_fails_validation():
+def test_rcan_hardware_safety_physical_estop_keeps_its_boolean_meaning():
+    """RCAN rcan-config / Protocol 66 declare hardware_safety.physical_estop as a
+    boolean. robot-md must not give that path a second, incompatible type."""
+    import json as _json
+    from importlib.resources import files
+
+    schema = _json.loads(files("robot_md").joinpath("schemas/v1/robot.schema.json").read_text())
+    assert "hardware_safety" not in schema["properties"]
+    fm = _base_fm()
+    fm["hardware_safety"] = {"physical_estop": True}
+    assert _errors(fm) == []
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "software",
+        "keychain-biometric-current-set",
+        "secure-enclave",
+        "tpm",
+        "hsm",
+        "hardware-token",
+        "x-vendor-vault",
+    ],
+)
+def test_key_storage_takes_the_rcan_vocabulary(value):
+    e = {**_old_entry(), "key_storage": value}
+    assert _errors(_base_fm(hitl_approvers=[e])) == []
+
+
+@pytest.mark.parametrize("value", ["software-file", "keychain", "x-", "X-Vendor"])
+def test_key_storage_outside_the_rcan_vocabulary_is_refused(value):
+    e = {**_old_entry(), "key_storage": value}
+    assert _errors(_base_fm(hitl_approvers=[e]))
+    with pytest.raises(ValueError):
+        entry_from_enrollment(_phone_payload(key_storage=value))
+
+
+def test_a_repeated_estop_device_id_fails_validation():
     text = MANIFEST.replace(
-        "---\n\n# bench",
-        "hardware_safety:\n  physical_estop:\n    - id: estop-1\n    - id: estop-1\n---\n\n# bench",
+        "    response_ms: 200\n",
+        "    response_ms: 200\n    devices:\n      - id: estop-1\n      - id: estop-1\n",
     )
     result = validate(parse_text(text))
     assert result.code != 0 and any("repeated" in e for e in result.errors)
@@ -406,13 +444,13 @@ def test_show_enrollment_round_trips_through_add(tmp_path, monkeypatch):
     res = runner.invoke(app, ["approver", "init", "--principal", "backup", "--out", str(key)])
     assert res.exit_code == 0, res.output
     assert "fingerprint:" in res.output
-    assert "purpose: hitl_approver" in res.stdout and "key_storage: software-file" in res.stdout
+    assert "purpose: hitl_approver" in res.stdout and "key_storage: software" in res.stdout
     shown = runner.invoke(
         app, ["approver", "show", str(key), "--enrollment", "--device-label", "drawer laptop"]
     )
     assert shown.exit_code == 0, shown.output
     payload = json.loads(shown.stdout)
-    assert "sec" not in shown.stdout and payload["key_storage"] == "software-file"
+    assert "sec" not in shown.stdout and payload["key_storage"] == "software"
     manifest = tmp_path / "ROBOT.md"
     manifest.write_text(MANIFEST)
     qr = _write_payload(tmp_path, payload)
@@ -438,7 +476,7 @@ def _scaffold(preset_name: str) -> dict:
 def test_a_moving_robot_scaffold_carries_approvers_and_an_estop_id():
     fm = _scaffold("so_arm101")
     assert fm["safety"]["hitl_approvers"] == []
-    stops = fm["hardware_safety"]["physical_estop"]
+    stops = fm["safety"]["estop"]["devices"]
     assert [s["id"] for s in stops] == ["estop-1"]
     assert _errors(fm) == []
 
@@ -446,7 +484,7 @@ def test_a_moving_robot_scaffold_carries_approvers_and_an_estop_id():
 def test_a_sensor_only_scaffold_has_approvers_but_no_estop():
     fm = _scaffold("minimal")
     assert fm["safety"]["hitl_approvers"] == []
-    assert "hardware_safety" not in fm
+    assert "hardware_safety" not in fm and "devices" not in fm["safety"].get("estop", {})
     assert _errors(fm) == []
 
 
@@ -456,12 +494,15 @@ def test_scaffold_keeps_what_the_preset_declares(monkeypatch):
     entry = _old_entry()
     fm = {
         "physics": {"dof": 6},
-        "safety": {"hitl_approvers": [entry]},
-        "hardware_safety": {"physical_estop": [{"id": "red-mushroom"}]},
+        "safety": {
+            "hitl_approvers": [entry],
+            "estop": {"software": True, "response_ms": 100, "devices": [{"id": "red-mushroom"}]},
+        },
     }
     _ensure_hitl_scaffold(fm)
     assert fm["safety"]["hitl_approvers"] == [entry]
-    assert fm["hardware_safety"]["physical_estop"] == [{"id": "red-mushroom"}]
+    assert fm["safety"]["estop"]["devices"] == [{"id": "red-mushroom"}]
+    assert fm["safety"]["estop"]["response_ms"] == 100
 
 
 def test_autodetect_draft_carries_the_slots_and_validates():
@@ -471,10 +512,10 @@ def test_autodetect_draft_carries_the_slots_and_validates():
     bus = Device(role="servo-bus", driver_id="bus", protocol="feetech", label="test bus")
     fm = parse_text(emit_draft(Scan(devices=[bus]))).frontmatter
     assert fm["safety"]["hitl_approvers"] == []
-    assert fm["hardware_safety"]["physical_estop"][0]["id"] == "estop-1"
+    assert fm["safety"]["estop"]["devices"][0]["id"] == "estop-1"
     assert _errors(fm) == []
     bare = parse_text(emit_draft(Scan())).frontmatter
-    assert bare["safety"]["hitl_approvers"] == [] and "hardware_safety" not in bare
+    assert bare["safety"]["hitl_approvers"] == [] and "devices" not in bare["safety"]["estop"]
 
 
 # --- end to end: enroll, re-sign, approve through a real in-process gateway ---------
@@ -638,3 +679,32 @@ def test_enrolled_phone_key_approves_through_a_gateway(tmp_path, monkeypatch):
     finally:
         server.should_exit = True
         thread.join(timeout=5)
+
+
+# --- shared vectors (robot-gate's pairing uses the same file) ------------------------
+
+_ENROLL_VECTORS_PATH = Path(__file__).parent / "vectors" / "approver-enrollment-v0.1.json"
+_ENROLL_VECTORS = json.loads(_ENROLL_VECTORS_PATH.read_text(encoding="utf-8"))
+
+
+def test_enrollment_vectors_fingerprint_and_thumbprint():
+    from robot_md.approval import approver_fingerprint, ed25519_jwk_thumbprint
+
+    keys = _ENROLL_VECTORS["keys"]
+    ed = base64.b64decode(keys["ed25519_pub_base64"])
+    assert approver_fingerprint(ed, keys["pq_pub_sha256"]) == _ENROLL_VECTORS["fingerprint"]["hex"]
+    fp = _ENROLL_VECTORS["fingerprint"]
+    assert format_fingerprint(fp["hex"]) == fp["display"]
+    assert ed25519_jwk_thumbprint(ed) == _ENROLL_VECTORS["ed25519_jwk_thumbprint"]["value"]
+
+
+@pytest.mark.parametrize("case", _ENROLL_VECTORS["accepted"], ids=lambda c: c["name"])
+def test_enrollment_vectors_accepted(case):
+    entry, fp = entry_from_enrollment(case["payload"])
+    assert entry == case["expect_entry"] and fp == _ENROLL_VECTORS["fingerprint"]["hex"]
+
+
+@pytest.mark.parametrize("case", _ENROLL_VECTORS["refused"], ids=lambda c: c["name"])
+def test_enrollment_vectors_refused(case):
+    with pytest.raises(ValueError):
+        entry_from_enrollment(case["payload"])

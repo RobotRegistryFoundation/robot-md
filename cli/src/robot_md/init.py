@@ -435,9 +435,11 @@ def _ensure_hitl_scaffold(fm: dict[str, Any]) -> None:
 
     - ``safety.hitl_approvers: []``: no approver until one is enrolled
       (``robot-md approver add --from-qr``) and the manifest re-signed.
-    - ``hardware_safety.physical_estop``: one hardwired E-stop id for a robot
-      that can move, with its location left as a TODO for the operator. Software
-      stops have no safety rating and are never listed there.
+    - ``safety.estop.devices``: one hardwired E-stop id for a robot that can
+      move, with its location left as a TODO for the operator. Software stops
+      have no safety rating and are never listed there. (RCAN's
+      ``hardware_safety.physical_estop`` is a boolean; the ids live here so
+      that field keeps its type.)
 
     Additive: values the preset or operator supplied are kept.
     """
@@ -455,9 +457,13 @@ def _ensure_hitl_scaffold(fm: dict[str, Any]) -> None:
     can_move = (isinstance(dof, (int, float)) and dof > 0) or has_actuation
     if not can_move:
         return
-    hw = fm.setdefault("hardware_safety", {})
-    if isinstance(hw, dict) and not hw.get("physical_estop"):
-        hw["physical_estop"] = [
+    if not isinstance(safety, dict):
+        return
+    estop = safety.get("estop")
+    if estop is None:
+        estop = safety["estop"] = {"software": True, "response_ms": 200}
+    if isinstance(estop, dict) and not estop.get("devices"):
+        estop["devices"] = [
             {
                 "id": SCAFFOLD_PHYSICAL_ESTOP_ID,
                 "label": "Red hardwired emergency stop (ISO 13850) that cuts actuator power",

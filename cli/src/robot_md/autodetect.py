@@ -843,18 +843,17 @@ def emit_draft(scan: Scan) -> str:
     lines.append("  estop:")
     lines.append("    software: true")
     lines.append("    response_ms: 200  # TODO: review; schema cap is 5000")
+    if dof > 0 or any(d.role == "servo-bus" for d in scan.devices):
+        lines.append("    devices:")
+        lines.append("      - id: estop-1")
+        lines.append(
+            '        label: "Red hardwired emergency stop (ISO 13850) that cuts actuator power"'
+        )
+        lines.append('        location: "TODO: where it is mounted, within reach of the operator"')
     lines.append(
         "  hitl_approvers: []  # enroll: robot-md approver add ROBOT.md --from-qr <payload>,"
         " then re-sign"
     )
-    if dof > 0 or any(d.role == "servo-bus" for d in scan.devices):
-        lines.append("hardware_safety:")
-        lines.append("  physical_estop:")
-        lines.append("    - id: estop-1")
-        lines.append(
-            '      label: "Red hardwired emergency stop (ISO 13850) that cuts actuator power"'
-        )
-        lines.append('      location: "TODO: where it is mounted, within reach of the operator"')
     lines.append("---")
     lines.append("")
     lines.append("# CHANGE-ME")  # matches metadata.robot_name

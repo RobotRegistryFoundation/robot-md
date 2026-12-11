@@ -2170,7 +2170,7 @@ def approver_show(
 ) -> None:
     """Print the ROBOT.md entry for an existing approver key."""
     from robot_md.approval import (
-        KEY_STORAGE_SOFTWARE_FILE,
+        KEY_STORAGE_SOFTWARE,
         enrollment_payload,
         load_approver,
         manifest_entry_yaml,
@@ -2187,7 +2187,7 @@ def approver_show(
 
         label = (device_label or socket.gethostname() or "computer").strip()[:64] or "computer"
         payload = enrollment_payload(
-            principal, kp, device_label=label, key_storage=KEY_STORAGE_SOFTWARE_FILE
+            principal, kp, device_label=label, key_storage=KEY_STORAGE_SOFTWARE
         )
         typer.echo(_json.dumps(payload, separators=(",", ":")))
         return

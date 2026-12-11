@@ -116,8 +116,9 @@ def load_approver(path: Path) -> tuple[str, SigningKeypair]:
 #: nothing else. An approver entry without ``purpose`` is read as this.
 APPROVER_PURPOSE = "hitl_approver"
 
-#: ``key_storage`` of a key kept in a robot-md approver key file (mode 0600).
-KEY_STORAGE_SOFTWARE_FILE = "software-file"
+#: ``key_storage`` of a key kept in a robot-md approver key file (mode 0600):
+#: the RCAN value ``software`` (rcan-spec HiTL approval assurance P1/P3).
+KEY_STORAGE_SOFTWARE = "software"
 
 #: ``schema`` of an approver enrollment payload (schema/v1/hitl-approver-enrollment.schema.json).
 ENROLLMENT_SCHEMA = "rcan-hitl-approver-enrollment/0.1"
@@ -130,7 +131,7 @@ def manifest_entry(principal_id: str, kp: SigningKeypair) -> dict[str, str]:
         "ed25519_pub": base64.b64encode(kp.ed25519_pub).decode(),
         "pq_pub_sha256": hashlib.sha256(kp.ml_dsa.public_key_bytes).hexdigest(),
         "purpose": APPROVER_PURPOSE,
-        "key_storage": KEY_STORAGE_SOFTWARE_FILE,
+        "key_storage": KEY_STORAGE_SOFTWARE,
     }
 
 

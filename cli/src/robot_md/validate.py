@@ -80,16 +80,15 @@ def validate(parsed: ParsedRobotMd) -> ValidationResult:
                 f"does not match any drivers[].id"
             )
 
-    # 1b'. hardware_safety.physical_estop ids are unique: a signed E-stop
-    # attestation names the device it was made on by this id.
-    estops = (fm.get("hardware_safety") or {}).get("physical_estop") or []
+    # 1b'. safety.estop.devices ids are unique: a signed E-stop attestation
+    # names the device it was made on by this id.
+    _estop = (fm.get("safety") or {}).get("estop") if isinstance(fm.get("safety"), dict) else None
+    estops = (_estop.get("devices") if isinstance(_estop, dict) else None) or []
     seen_estop: set[str] = set()
     for idx, stop in enumerate(estops):
         sid = stop.get("id") if isinstance(stop, dict) else None
         if sid in seen_estop:
-            errors.append(
-                f"cross-ref: hardware_safety.physical_estop[{idx}].id='{sid}' is repeated"
-            )
+            errors.append(f"cross-ref: safety.estop.devices[{idx}].id='{sid}' is repeated")
         if sid is not None:
             seen_estop.add(sid)
 
