@@ -396,6 +396,24 @@
               "minimum": 0,
               "maximum": 5000,
               "description": "Bound tightened to 5000 ms (was 10000). A responsible robot E-stop should complete in well under 1 second; 5s is the outer envelope, anything higher is suspect."
+            },
+            "devices": {
+              "type": "array",
+              "description": "Hardwired emergency stop devices (ISO 13850) of the cell, listed by stable id. An id here is what a signed E-stop attestation names as the device the person pressed. Ids are unique in the manifest. Software stops (gate holds, app buttons, voice) have no safety rating and are never listed here. This sits next to 'hardware' so the RCAN boolean hardware_safety.physical_estop keeps its meaning.",
+              "items": {
+                "type": "object",
+                "required": ["id"],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+                    "description": "Stable id of this stop device."
+                  },
+                  "label": { "type": "string", "description": "What the device is, in words a person at the cell recognises." },
+                  "location": { "type": "string", "description": "Where it is mounted, relative to the operator position." }
+                },
+                "additionalProperties": true
+              }
             }
           },
           "additionalProperties": true
@@ -408,6 +426,50 @@
             "properties": {
               "scope": { "type": "string" },
               "require_auth": { "type": "boolean" }
+            },
+            "additionalProperties": true
+          }
+        },
+        "hitl_approvers": {
+          "type": "array",
+          "description": "People whose signed RCAN AUTHORIZE (MessageType 45, rcan-spec §16.4) a gate accepts for a HiTL-gated action. Only keys pinned here, in the signed manifest, are trusted; a key carried inside a message never is. An empty list means no approver is enrolled. Adding or removing an entry changes the manifest, which must then be re-signed.",
+          "items": {
+            "type": "object",
+            "required": ["principal_id", "ed25519_pub", "pq_pub_sha256"],
+            "properties": {
+              "principal_id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The principal_id this approver's AUTHORIZE messages carry."
+              },
+              "ed25519_pub": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9+/]{43}=$",
+                "description": "Ed25519 public key, 32 bytes, standard base64."
+              },
+              "pq_pub_sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{64}$",
+                "description": "SHA-256 (hex) of the approver's ML-DSA-65 public key. The AUTHORIZE carries the full key; a gate accepts it only if it hashes to this value."
+              },
+              "purpose": {
+                "type": "string",
+                "enum": ["hitl_approver"],
+                "description": "Optional. What this key may sign. 'hitl_approver': RCAN AUTHORIZE messages for HiTL-gated actions, and nothing else. An entry without it is read as hitl_approver. Proposed to the RRF as the approver key purpose (P3)."
+              },
+              "key_storage": {
+                "description": "Optional. How the private key is held, as declared by the enrolling device, so a verifier can see the assurance level. A signature does not prove it. Same vocabulary as the RCAN approver entry and AUTHORIZE assurance.key_storage: 'software' (for example a robot-md approver key file, mode 0600); 'keychain-biometric-current-set' (an iOS Keychain item that only a current Face ID or Touch ID match can load, this device only, not in backups; not a Secure Enclave key); 'secure-enclave'; 'tpm'; 'hsm'; 'hardware-token'; or an 'x-' value for anything else.",
+                "anyOf": [
+                  { "type": "string", "enum": ["software", "keychain-biometric-current-set", "secure-enclave", "tpm", "hsm", "hardware-token"] },
+                  { "type": "string", "pattern": "^x-[a-z0-9][a-z0-9-]{0,62}$" }
+                ]
+              },
+              "device_label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Optional. A human label for the device that holds the key, so the right entry can be revoked when a device is lost."
+              }
             },
             "additionalProperties": true
           }

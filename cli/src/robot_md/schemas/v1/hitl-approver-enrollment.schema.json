@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://robotmd.dev/schema/v1/hitl-approver-enrollment.schema.json",
+  "title": "HiTL approver enrollment payload, 0.1",
+  "description": "What a device that holds a new HiTL approver key hands to the cell (usually as a QR code) so the cell can pin the key in ROBOT.md safety.hitl_approvers. Public keys only. The payload is not signed: the person compares the fingerprint shown on the device with the one the cell shows before the entry is written, and the manifest is then re-signed. Proposed to the Robot Registry Foundation alongside the approver key purpose (P3).",
+  "type": "object",
+  "required": ["schema", "ed25519_pub", "fingerprint", "purpose", "key_storage", "device_label"],
+  "anyOf": [
+    {"required": ["pq_pub"]},
+    {"required": ["pq_pub_sha256"]}
+  ],
+  "properties": {
+    "schema": {"const": "rcan-hitl-approver-enrollment/0.1"},
+    "principal_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "The principal_id the device will put in its AUTHORIZE messages. If absent, it is the RFC 7638 JWK thumbprint of the Ed25519 key."
+    },
+    "ed25519_pub": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+/]{43}=$",
+      "description": "Ed25519 public key, 32 bytes, standard base64."
+    },
+    "pq_pub": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+      "description": "Optional. The ML-DSA-65 public key (1952 bytes), standard base64. Usually left out to keep the QR code small."
+    },
+    "pq_pub_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{64}$",
+      "description": "SHA-256 (hex) of the ML-DSA-65 public key. Must match pq_pub when both are present."
+    },
+    "pq_kid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}$",
+      "description": "Optional. First 8 hex of pq_pub_sha256."
+    },
+    "fingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{64}$",
+      "description": "SHA-256 (hex) of the 32 raw Ed25519 public key bytes followed by the 32 raw bytes of pq_pub_sha256. The device and the cell both show it; the person compares them."
+    },
+    "purpose": {"const": "hitl_approver"},
+    "key_storage": {
+      "description": "How the private key is held, as declared by the device. Same vocabulary as the RCAN approver entry: 'software', 'keychain-biometric-current-set', 'secure-enclave', 'tpm', 'hsm', 'hardware-token', or an 'x-' value.",
+      "anyOf": [
+        { "type": "string", "enum": ["software", "keychain-biometric-current-set", "secure-enclave", "tpm", "hsm", "hardware-token"] },
+        { "type": "string", "pattern": "^x-[a-z0-9][a-z0-9-]{0,62}$" }
+      ]
+    },
+    "device_label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "A human label for the device that holds the key."
+    }
+  },
+  "additionalProperties": true
+}

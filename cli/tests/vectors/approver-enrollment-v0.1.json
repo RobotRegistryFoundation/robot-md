@@ -1,0 +1,120 @@
+{
+  "format": "rcan-hitl-approver-enrollment-vectors/0.1",
+  "status": "Draft. The payload is proposed to rcan-spec with HiTL approval assurance P3.",
+  "regenerate": "cd cli && python tests/vectors/generate_approver_enrollment.py",
+  "keys": {
+    "warning": "Public TEST values from published labels. Never trust them outside these vectors.",
+    "ed25519_seed_label": "robot-md approver enrollment v0.1 TEST ed25519 seed (never use for real signing)",
+    "ed25519_pub_base64": "xPPdKK5exRUV82BAXaiKjKVciC5Du9QuFGI1MtCUx0I=",
+    "pq_pub_sha256_label": "robot-md approver enrollment v0.1 TEST stand-in for an ML-DSA-65 public key",
+    "pq_pub_sha256": "3ad8d600079cb5151d144c19e28df97801d9292bfba51adb447b1ad70762cfa8"
+  },
+  "fingerprint": {
+    "rule": "sha256(raw ed25519_pub (32 bytes) || bytes.fromhex(pq_pub_sha256) (32 bytes)), lowercase hex",
+    "hex": "4aa154dd6b311e32391b38f84017afd500507b8702853794171bf0edb5ac922f",
+    "display": "4aa1 54dd 6b31 1e32 391b 38f8 4017 afd5 0050 7b87 0285 3794 171b f0ed b5ac 922f"
+  },
+  "ed25519_jwk_thumbprint": {
+    "rule": "RFC 7638 over the Ed25519 OKP JWK, base64url, no padding",
+    "value": "Fhu2bGkfkaoJJrn3lV4yCK1JocTMvM1Yp0iHIMFFpVk"
+  },
+  "accepted": [
+    {
+      "name": "no_principal_uses_thumbprint",
+      "payload": {
+        "schema": "rcan-hitl-approver-enrollment/0.1",
+        "ed25519_pub": "xPPdKK5exRUV82BAXaiKjKVciC5Du9QuFGI1MtCUx0I=",
+        "pq_pub_sha256": "3ad8d600079cb5151d144c19e28df97801d9292bfba51adb447b1ad70762cfa8",
+        "pq_kid": "3ad8d600",
+        "fingerprint": "4aa154dd6b311e32391b38f84017afd500507b8702853794171bf0edb5ac922f",
+        "purpose": "hitl_approver",
+        "key_storage": "keychain-biometric-current-set",
+        "device_label": "test phone"
+      },
+      "expect_entry": {
+        "principal_id": "Fhu2bGkfkaoJJrn3lV4yCK1JocTMvM1Yp0iHIMFFpVk",
+        "ed25519_pub": "xPPdKK5exRUV82BAXaiKjKVciC5Du9QuFGI1MtCUx0I=",
+        "pq_pub_sha256": "3ad8d600079cb5151d144c19e28df97801d9292bfba51adb447b1ad70762cfa8",
+        "purpose": "hitl_approver",
+        "key_storage": "keychain-biometric-current-set",
+        "device_label": "test phone"
+      }
+    },
+    {
+      "name": "named_principal",
+      "payload": {
+        "schema": "rcan-hitl-approver-enrollment/0.1",
+        "ed25519_pub": "xPPdKK5exRUV82BAXaiKjKVciC5Du9QuFGI1MtCUx0I=",
+        "pq_pub_sha256": "3ad8d600079cb5151d144c19e28df97801d9292bfba51adb447b1ad70762cfa8",
+        "pq_kid": "3ad8d600",
+        "fingerprint": "4aa154dd6b311e32391b38f84017afd500507b8702853794171bf0edb5ac922f",
+        "purpose": "hitl_approver",
+        "key_storage": "keychain-biometric-current-set",
+        "device_label": "test phone",
+        "principal_id": "phone-approver"
+      },
+      "expect_entry": {
+        "principal_id": "phone-approver",
+        "ed25519_pub": "xPPdKK5exRUV82BAXaiKjKVciC5Du9QuFGI1MtCUx0I=",
+        "pq_pub_sha256": "3ad8d600079cb5151d144c19e28df97801d9292bfba51adb447b1ad70762cfa8",
+        "purpose": "hitl_approver",
+        "key_storage": "keychain-biometric-current-set",
+        "device_label": "test phone"
+      }
+    }
+  ],
+  "refused": [
+    {
+      "name": "fingerprint_altered",
+      "payload": {
+        "schema": "rcan-hitl-approver-enrollment/0.1",
+        "ed25519_pub": "xPPdKK5exRUV82BAXaiKjKVciC5Du9QuFGI1MtCUx0I=",
+        "pq_pub_sha256": "3ad8d600079cb5151d144c19e28df97801d9292bfba51adb447b1ad70762cfa8",
+        "pq_kid": "3ad8d600",
+        "fingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
+        "purpose": "hitl_approver",
+        "key_storage": "keychain-biometric-current-set",
+        "device_label": "test phone"
+      }
+    },
+    {
+      "name": "key_storage_not_rcan",
+      "payload": {
+        "schema": "rcan-hitl-approver-enrollment/0.1",
+        "ed25519_pub": "xPPdKK5exRUV82BAXaiKjKVciC5Du9QuFGI1MtCUx0I=",
+        "pq_pub_sha256": "3ad8d600079cb5151d144c19e28df97801d9292bfba51adb447b1ad70762cfa8",
+        "pq_kid": "3ad8d600",
+        "fingerprint": "4aa154dd6b311e32391b38f84017afd500507b8702853794171bf0edb5ac922f",
+        "purpose": "hitl_approver",
+        "key_storage": "software-file",
+        "device_label": "test phone"
+      }
+    },
+    {
+      "name": "purpose_not_approver",
+      "payload": {
+        "schema": "rcan-hitl-approver-enrollment/0.1",
+        "ed25519_pub": "xPPdKK5exRUV82BAXaiKjKVciC5Du9QuFGI1MtCUx0I=",
+        "pq_pub_sha256": "3ad8d600079cb5151d144c19e28df97801d9292bfba51adb447b1ad70762cfa8",
+        "pq_kid": "3ad8d600",
+        "fingerprint": "4aa154dd6b311e32391b38f84017afd500507b8702853794171bf0edb5ac922f",
+        "purpose": "robot_identity",
+        "key_storage": "keychain-biometric-current-set",
+        "device_label": "test phone"
+      }
+    },
+    {
+      "name": "pq_kid_mismatch",
+      "payload": {
+        "schema": "rcan-hitl-approver-enrollment/0.1",
+        "ed25519_pub": "xPPdKK5exRUV82BAXaiKjKVciC5Du9QuFGI1MtCUx0I=",
+        "pq_pub_sha256": "3ad8d600079cb5151d144c19e28df97801d9292bfba51adb447b1ad70762cfa8",
+        "pq_kid": "00000000",
+        "fingerprint": "4aa154dd6b311e32391b38f84017afd500507b8702853794171bf0edb5ac922f",
+        "purpose": "hitl_approver",
+        "key_storage": "keychain-biometric-current-set",
+        "device_label": "test phone"
+      }
+    }
+  ]
+}

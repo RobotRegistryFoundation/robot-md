@@ -322,6 +322,7 @@ def merge_preset_into_draft(
             )
 
     _ensure_first_motion_defaults(fm)
+    _ensure_hitl_scaffold(fm)
     return fm
 
 
@@ -422,6 +423,53 @@ def _ensure_first_motion_defaults(fm: dict[str, Any]) -> None:
                     },
                 ]
             )
+
+
+#: Id of the hardwired E-stop a scaffold declares. A signed E-stop
+#: attestation names the device by this id.
+SCAFFOLD_PHYSICAL_ESTOP_ID = "estop-1"
+
+
+def _ensure_hitl_scaffold(fm: dict[str, Any]) -> None:
+    """Give a new manifest the slots HiTL approval reads.
+
+    - ``safety.hitl_approvers: []``: no approver until one is enrolled
+      (``robot-md approver add --from-qr``) and the manifest re-signed.
+    - ``safety.estop.devices``: one hardwired E-stop id for a robot that can
+      move, with its location left as a TODO for the operator. Software stops
+      have no safety rating and are never listed there. (RCAN's
+      ``hardware_safety.physical_estop`` is a boolean; the ids live here so
+      that field keeps its type.)
+
+    Additive: values the preset or operator supplied are kept.
+    """
+    safety = fm.setdefault("safety", {})
+    if isinstance(safety, dict):
+        safety.setdefault("hitl_approvers", [])
+
+    physics = fm.get("physics") or {}
+    dof = physics.get("dof") if isinstance(physics, dict) else None
+    drivers = fm.get("drivers") or []
+    has_actuation = isinstance(drivers, list) and any(
+        isinstance(d, dict) and d.get("protocol") in _FIRST_MOTION_ACTUATION_PROTOCOLS
+        for d in drivers
+    )
+    can_move = (isinstance(dof, (int, float)) and dof > 0) or has_actuation
+    if not can_move:
+        return
+    if not isinstance(safety, dict):
+        return
+    estop = safety.get("estop")
+    if estop is None:
+        estop = safety["estop"] = {"software": True, "response_ms": 200}
+    if isinstance(estop, dict) and not estop.get("devices"):
+        estop["devices"] = [
+            {
+                "id": SCAFFOLD_PHYSICAL_ESTOP_ID,
+                "label": "Red hardwired emergency stop (ISO 13850) that cuts actuator power",
+                "location": "TODO: where it is mounted, within reach of the operator",
+            }
+        ]
 
 
 def render_draft(
